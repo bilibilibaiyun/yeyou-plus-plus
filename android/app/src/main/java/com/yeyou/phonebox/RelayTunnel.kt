@@ -24,7 +24,7 @@ class RelayTunnel(
 ) {
 
     companion object {
-        const val DEFAULT_HOST = "43.226.36.117"
+        const val DEFAULT_HOST = "81.70.86.213"
         const val DEFAULT_PORT = 9000
 
         const val FRAME_TYPE_CONTROL = 0x01

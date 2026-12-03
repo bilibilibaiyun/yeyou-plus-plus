@@ -19,7 +19,7 @@ namespace YeyouPlusPlus.PhoneBox
     public sealed class RelayTunnel : IDisposable
     {
         /// <summary>中继服务器默认地址。</summary>
-        public const string DefaultServerHost = "43.226.36.117";
+        public const string DefaultServerHost = "81.70.86.213";
 
         /// <summary>中继服务器默认端口。</summary>
         public const int DefaultServerPort = 9000;
