@@ -477,13 +477,26 @@
             <!-- 『远程联机』 -->
             <local:PhoneBoxPanel x:Name="PhoneBoxPanel" Visibility="Collapsed"/>
 
-            <!-- ============ 下载反馈面板（底部弹出，Chrome/Edge 风格） ============ -->
-            <Border x:Name="DownloadPanel" Grid.Row="1" VerticalAlignment="Bottom"
+            <!-- 下载面板定位锚点：贴内容区底部（高度 0），供 DownloadPopup 以 Placement=Top 贴底。 -->
+            <Border x:Name="DownloadAnchor" Grid.Row="1" VerticalAlignment="Bottom"
+                    Height="0" IsHitTestVisible="False"/>
+        </Grid>
+
+        <!-- ============ 下载反馈面板（Popup 独立顶层窗口，解决 HwndHost AirSpace 遮挡） ============ -->
+        <!-- Placement=Top：面板底部对齐 DownloadAnchor（内容区底部）；宽度绑定锚点实际宽度，
+             随窗口缩放自动铺满；AllowsTransparency + StaysOpen 保证面板可盖在浏览器之上且点击面板外不误关。 -->
+        <Popup x:Name="DownloadPopup"
+               PlacementTarget="{Binding ElementName=DownloadAnchor}"
+               Placement="Top"
+               AllowsTransparency="True"
+               StaysOpen="True"
+               PopupAnimation="Fade"
+               Width="{Binding ActualWidth, ElementName=DownloadAnchor}">
+            <Border x:Name="DownloadPanel"
                     HorizontalAlignment="Stretch"
                     Background="{DynamicResource Theme.CardBg}"
                     BorderBrush="{DynamicResource Theme.Border}" BorderThickness="1"
-                    CornerRadius="10" Padding="12,10" Margin="10,0,10,8"
-                    Visibility="Collapsed">
+                    CornerRadius="10" Padding="12,10" Margin="10,0,10,8">
                 <Grid>
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto"/>
@@ -510,7 +523,7 @@
                     </ScrollViewer>
                 </Grid>
             </Border>
-        </Grid>
+        </Popup>
 
         <!-- ============ 右侧影子边栏（默认收拢） ============ -->
         <Border x:Name="ShadowSidebar" Grid.Column="2"

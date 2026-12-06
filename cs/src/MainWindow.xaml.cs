@@ -259,6 +259,12 @@ namespace YeyouPlusPlus
             // 下载反馈：订阅 DownloadManager 变更，切回 UI 线程刷新底部下载面板。
             DownloadManager.Instance.Changed += OnDownloadsChanged;
 
+            // 下载面板 Popup 跟随主窗口移动 / 缩放 / 最大化还原（PlacementTarget 相对定位
+            // 通常已自动跟随，这里在窗口位置、尺寸、状态变化时兜底强制重算，确保始终贴底）。
+            LocationChanged += (s, e) => RepositionDownloadPopup();
+            SizeChanged += (s, e) => RepositionDownloadPopup();
+            StateChanged += (s, e) => RepositionDownloadPopup();
+
             RenderQuickLinks();
             BookmarkBar.Refresh();
             RefreshSettingsView();
@@ -1671,12 +1677,25 @@ namespace YeyouPlusPlus
             });
         }
 
+        /// <summary>强制重算下载面板 Popup 的定位（窗口移动 / 缩放 / 最大化还原时兜底跟随）。</summary>
+        private void RepositionDownloadPopup()
+        {
+            if (DownloadPopup == null || !DownloadPopup.IsOpen)
+            {
+                return;
+            }
+            // Placement="Top" 模式下 VerticalOffset 参与定位，微调即触发 Popup 重新对齐锚点。
+            var offset = DownloadPopup.VerticalOffset;
+            DownloadPopup.VerticalOffset = offset + 0.01;
+            DownloadPopup.VerticalOffset = offset;
+        }
+
         private void RefreshDownloadPanel()
         {
             var items = DownloadManager.Instance.Snapshot();
             if (items.Count == 0)
             {
-                DownloadPanel.Visibility = Visibility.Collapsed;
+                DownloadPopup.IsOpen = false;
                 downloadPanelDismissed = false;
                 knownDownloadIds.Clear();
                 return;
@@ -1691,9 +1710,7 @@ namespace YeyouPlusPlus
                 downloadPanelDismissed = false;
             }
 
-            DownloadPanel.Visibility = downloadPanelDismissed
-                ? Visibility.Collapsed
-                : Visibility.Visible;
+            DownloadPopup.IsOpen = !downloadPanelDismissed;
 
             DownloadList.Children.Clear();
             foreach (var item in items)
@@ -1911,7 +1928,7 @@ namespace YeyouPlusPlus
         private void CloseDownloadPanelButton_Click(object sender, RoutedEventArgs e)
         {
             downloadPanelDismissed = true;
-            DownloadPanel.Visibility = Visibility.Collapsed;
+            DownloadPopup.IsOpen = false;
         }
 
         private void DownloadsButton_Click(object sender, RoutedEventArgs e)
