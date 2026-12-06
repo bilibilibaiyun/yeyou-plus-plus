@@ -53,6 +53,12 @@ namespace YeyouPlusPlus
         private double pendingZoomPercent = 100;
         private bool shadowSidebarExpanded;
 
+        // ===== 下载反馈面板 =====
+        private bool downloadPanelDismissed;
+        private HashSet<int> knownDownloadIds = new HashSet<int>();
+        private readonly DispatcherTimer downloadRefreshTimer;
+        private bool downloadRefreshPending;
+
         // ===== 全局统一音量 =====
         private readonly DispatcherTimer volumeTimer;
 
@@ -234,6 +240,24 @@ namespace YeyouPlusPlus
                 return CurrentHost != null ? CurrentHost.Handle : IntPtr.Zero;
             };
             PhoneBoxPanel.ClientTabRequested += OpenClientTab;
+
+            // 下载反馈：预创建下载目录并扫描已有文件（UI 线程），随后下载线程只做纯内存判重。
+            DownloadManager.Instance.PrepareReservations();
+
+            // 下载反馈：节流刷新定时器（200ms 合并高频进度回调）。
+            downloadRefreshTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(200) };
+            downloadRefreshTimer.Tick += (s, e) =>
+            {
+                downloadRefreshTimer.Stop();
+                if (downloadRefreshPending)
+                {
+                    downloadRefreshPending = false;
+                    RefreshDownloadPanel();
+                }
+            };
+
+            // 下载反馈：订阅 DownloadManager 变更，切回 UI 线程刷新底部下载面板。
+            DownloadManager.Instance.Changed += OnDownloadsChanged;
 
             RenderQuickLinks();
             BookmarkBar.Refresh();
@@ -1631,6 +1655,272 @@ namespace YeyouPlusPlus
             StatusText.Text = text ?? string.Empty;
         }
 
+        // ================= 下载反馈（Chrome 风底部下载面板） =================
+
+        private void OnDownloadsChanged()
+        {
+            // DownloadManager 的 Changed 可能在 CEF 非 UI 线程触发，统一切回 UI 线程；
+            // 用脏标记 + 200ms 定时器节流，避免高频进度回调导致列表全量重建抖动。
+            Dispatcher.InvokeAsync(() =>
+            {
+                downloadRefreshPending = true;
+                if (!downloadRefreshTimer.IsEnabled)
+                {
+                    downloadRefreshTimer.Start();
+                }
+            });
+        }
+
+        private void RefreshDownloadPanel()
+        {
+            var items = DownloadManager.Instance.Snapshot();
+            if (items.Count == 0)
+            {
+                DownloadPanel.Visibility = Visibility.Collapsed;
+                downloadPanelDismissed = false;
+                knownDownloadIds.Clear();
+                return;
+            }
+
+            // 出现新下载时自动重新弹出面板（用户手动关闭后，旧下载继续进度不打扰）。
+            var currentIds = new HashSet<int>(items.Select(x => x.Id));
+            bool hasNew = currentIds.Any(id => !knownDownloadIds.Contains(id));
+            knownDownloadIds = currentIds;
+            if (hasNew)
+            {
+                downloadPanelDismissed = false;
+            }
+
+            DownloadPanel.Visibility = downloadPanelDismissed
+                ? Visibility.Collapsed
+                : Visibility.Visible;
+
+            DownloadList.Children.Clear();
+            foreach (var item in items)
+            {
+                DownloadList.Children.Add(BuildDownloadItemUi(item));
+            }
+        }
+
+        private UIElement BuildDownloadItemUi(DownloadEntry entry)
+        {
+            var border = new Border
+            {
+                Margin = new Thickness(0, 0, 0, 6),
+                Padding = new Thickness(12, 10, 12, 10),
+                CornerRadius = new CornerRadius(10),
+                BorderThickness = new Thickness(1)
+            };
+            border.SetResourceReference(Border.BackgroundProperty, "Theme.CardBg");
+            border.SetResourceReference(Border.BorderBrushProperty, "Theme.Border");
+
+            var root = new StackPanel();
+
+            // 首行：文件名 + 状态文字。
+            var header = new Grid();
+            header.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+            var nameText = new TextBlock
+            {
+                Text = string.IsNullOrWhiteSpace(entry.FileName) ? "download.bin" : entry.FileName,
+                FontSize = 12,
+                FontWeight = FontWeights.SemiBold,
+                TextTrimming = TextTrimming.CharacterEllipsis,
+                VerticalAlignment = VerticalAlignment.Center,
+                ToolTip = entry.FullPath
+            };
+            nameText.SetResourceReference(TextBlock.ForegroundProperty, "Theme.TextPrimary");
+            Grid.SetColumn(nameText, 0);
+            header.Children.Add(nameText);
+
+            var statusText = new TextBlock
+            {
+                Text = FormatDownloadStatus(entry),
+                FontSize = 12,
+                VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(12, 0, 0, 0)
+            };
+            ApplyStatusForeground(statusText, entry.Status);
+            Grid.SetColumn(statusText, 1);
+            header.Children.Add(statusText);
+            root.Children.Add(header);
+
+            // 进度条仅下载中显示。
+            if (entry.Status == DownloadStatus.Downloading)
+            {
+                root.Children.Add(new ProgressBar
+                {
+                    Minimum = 0,
+                    Maximum = 100,
+                    Value = ClampPercent(entry.PercentComplete),
+                    Height = 6,
+                    Margin = new Thickness(0, 8, 0, 0)
+                });
+            }
+
+            // 操作区：下载中可取消；完成后可打开 / 在文件夹中显示；其它终止态可移除。
+            var actions = new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                HorizontalAlignment = HorizontalAlignment.Right,
+                Margin = new Thickness(0, 8, 0, 0)
+            };
+
+            if (entry.Status == DownloadStatus.Downloading)
+            {
+                // 尚未拿到 CEF 取消回调前禁用取消，避免点击静默无效。
+                var cancelBtn = MakeDownloadButton("取消", () =>
+                {
+                    DownloadManager.Instance.Cancel(entry.Id);
+                }, enabled: entry.CanCancel);
+                if (!entry.CanCancel)
+                {
+                    cancelBtn.ToolTip = "正在准备，稍候可取消";
+                }
+                actions.Children.Add(cancelBtn);
+            }
+            else if (entry.Status == DownloadStatus.Completed)
+            {
+                actions.Children.Add(MakeDownloadButton("打开", () => OpenDownload(entry)));
+                actions.Children.Add(MakeDownloadButton("在文件夹中显示", () => RevealDownload(entry)));
+            }
+            else
+            {
+                actions.Children.Add(MakeDownloadButton("移除", () =>
+                {
+                    DownloadManager.Instance.Remove(entry.Id);
+                }));
+            }
+            root.Children.Add(actions);
+
+            border.Child = root;
+            return border;
+        }
+
+        private Button MakeDownloadButton(string text, Action onClick, bool enabled = true)
+        {
+            var btn = new Button
+            {
+                Content = text,
+                FontSize = 11,
+                Height = 26,
+                Padding = new Thickness(10, 0, 10, 0),
+                Margin = new Thickness(0, 0, 6, 0),
+                IsEnabled = enabled
+            };
+            btn.Click += (s, e) => onClick();
+            return btn;
+        }
+
+        private static string FormatDownloadStatus(DownloadEntry entry)
+        {
+            switch (entry.Status)
+            {
+                case DownloadStatus.Downloading:
+                    return "下载中 " + ClampPercent(entry.PercentComplete) + "%";
+                case DownloadStatus.Completed:
+                    return "已完成";
+                case DownloadStatus.Cancelled:
+                    return "已取消";
+                case DownloadStatus.Failed:
+                    return "下载失败 / 已中断";
+                default:
+                    return string.Empty;
+            }
+        }
+
+        private static int ClampPercent(int percent)
+        {
+            if (percent < 0)
+            {
+                return 0;
+            }
+            if (percent > 100)
+            {
+                return 100;
+            }
+            return percent;
+        }
+
+        private void ApplyStatusForeground(TextBlock tb, DownloadStatus status)
+        {
+            switch (status)
+            {
+                case DownloadStatus.Downloading:
+                    tb.SetResourceReference(TextBlock.ForegroundProperty, "Theme.Accent");
+                    break;
+                case DownloadStatus.Completed:
+                    tb.SetResourceReference(TextBlock.ForegroundProperty, "Theme.TextSecondary");
+                    break;
+                case DownloadStatus.Cancelled:
+                case DownloadStatus.Failed:
+                    tb.SetResourceReference(TextBlock.ForegroundProperty, "Theme.Danger");
+                    break;
+                default:
+                    tb.SetResourceReference(TextBlock.ForegroundProperty, "Theme.TextSecondary");
+                    break;
+            }
+        }
+
+        private void OpenDownload(DownloadEntry entry)
+        {
+            try
+            {
+                if (string.IsNullOrWhiteSpace(entry.FullPath) || !File.Exists(entry.FullPath))
+                {
+                    SetStatus("文件不存在：" + entry.FileName);
+                    return;
+                }
+                Process.Start(new ProcessStartInfo(entry.FullPath) { UseShellExecute = true });
+            }
+            catch (Exception ex)
+            {
+                SetStatus("打开文件失败：" + ex.Message);
+            }
+        }
+
+        private void RevealDownload(DownloadEntry entry)
+        {
+            try
+            {
+                if (string.IsNullOrWhiteSpace(entry.FullPath))
+                {
+                    SetStatus("路径无效：" + entry.FileName);
+                    return;
+                }
+                var full = Path.GetFullPath(entry.FullPath);
+                Process.Start(new ProcessStartInfo
+                {
+                    FileName = "explorer.exe",
+                    Arguments = "/select,\"" + full + "\"",
+                    UseShellExecute = false
+                });
+            }
+            catch (Exception ex)
+            {
+                SetStatus("在文件夹中显示失败：" + ex.Message);
+            }
+        }
+
+        private void ClearCompletedButton_Click(object sender, RoutedEventArgs e)
+        {
+            DownloadManager.Instance.ClearCompleted();
+        }
+
+        private void CloseDownloadPanelButton_Click(object sender, RoutedEventArgs e)
+        {
+            downloadPanelDismissed = true;
+            DownloadPanel.Visibility = Visibility.Collapsed;
+        }
+
+        private void DownloadsButton_Click(object sender, RoutedEventArgs e)
+        {
+            // 工具栏「下载」按钮：手动重开被关闭的下载面板。
+            downloadPanelDismissed = false;
+            RefreshDownloadPanel();
+        }
+
         // ================= 全屏沉浸式 + 右下角悬浮球 =================
 
         /// <summary>懒创建悬浮球窗口（Owner=this，独立置顶 HWND），并订阅主窗口联动事件。</summary>
@@ -2106,6 +2396,11 @@ namespace YeyouPlusPlus
                 AppSettingsStore.Save();
                 AppSettingsStore.WriteDataDirToRegistry(newPath);
 
+                // 数据目录变更会连带默认下载目录（data/downloads）变化，重解析并重扫预留集。
+                AppPaths.InvalidateDownloadDir();
+                DownloadManager.Instance.ResetReservations();
+                DownloadManager.Instance.PrepareReservations();
+
                 QuickLinks.Reload();
                 Favorites.Reload();
                 ShadowManager.Reload();
@@ -2132,6 +2427,12 @@ namespace YeyouPlusPlus
 
             AppSettingsStore.Current.DownloadDirPath = newPath;
             AppSettingsStore.Save();
+
+            // 目录变更：使下载目录缓存失效，并重扫新目录既有文件，避免同名覆盖。
+            AppPaths.InvalidateDownloadDir();
+            DownloadManager.Instance.ResetReservations();
+            DownloadManager.Instance.PrepareReservations();
+
             RefreshSettingsView();
             SetStatus("下载保存路径已更新");
         }
@@ -2387,12 +2688,14 @@ namespace YeyouPlusPlus
 
             QuickLinks.IconUpdated -= OnQuickLinkIconUpdated;
             Favorites.Changed -= OnFavoritesChanged;
+            DownloadManager.Instance.Changed -= OnDownloadsChanged;
             speedTimer?.Stop();
             cacheTimer?.Stop();
             titleTimer?.Stop();
             zoomDebounce?.Stop();
             tipsTimer?.Stop();
             volumeTimer?.Stop();
+            downloadRefreshTimer?.Stop();
             foreach (var tab in tabs)
             {
                 if (tab.IsClient)

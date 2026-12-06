@@ -233,6 +233,8 @@
                                     Margin="0,0,5,0" Click="FavoriteButton_Click" ToolTip="收藏当前页"/>
                             <Button x:Name="FavoritesButton" Style="{StaticResource IconButton}" Content="&#xE700;"
                                     Margin="0,0,5,0" Click="FavoritesButton_Click" ToolTip="收藏夹"/>
+                            <Button x:Name="DownloadsButton" Style="{StaticResource IconButton}" Content="&#xE896;"
+                                    Margin="0,0,5,0" Click="DownloadsButton_Click" ToolTip="下载"/>
                             <Button x:Name="ClearCacheButton" Style="{StaticResource IconButton}" Content="&#xE74D;"
                                     Click="ClearCacheButton_Click" ToolTip="清理缓存"/>
                         </StackPanel>
@@ -474,6 +476,40 @@
 
             <!-- 『远程联机』 -->
             <local:PhoneBoxPanel x:Name="PhoneBoxPanel" Visibility="Collapsed"/>
+
+            <!-- ============ 下载反馈面板（底部弹出，Chrome/Edge 风格） ============ -->
+            <Border x:Name="DownloadPanel" Grid.Row="1" VerticalAlignment="Bottom"
+                    HorizontalAlignment="Stretch"
+                    Background="{DynamicResource Theme.CardBg}"
+                    BorderBrush="{DynamicResource Theme.Border}" BorderThickness="1"
+                    CornerRadius="10" Padding="12,10" Margin="10,0,10,8"
+                    Visibility="Collapsed">
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                    </Grid.RowDefinitions>
+
+                    <Grid Grid.Row="0">
+                        <TextBlock Text="下载" FontSize="12" FontWeight="SemiBold"
+                                   VerticalAlignment="Center"
+                                   Foreground="{DynamicResource Theme.TextSecondary}"/>
+                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                            <Button x:Name="ClearCompletedButton" Content="清空已完成" FontSize="11" Height="24"
+                                    Padding="8,0" Margin="0,0,4,0" Click="ClearCompletedButton_Click"/>
+                            <Button x:Name="CloseDownloadPanelButton" Content="&#xE711;"
+                                    FontFamily="{StaticResource IconFont}" FontSize="10"
+                                    Width="24" Height="24" Padding="0"
+                                    Click="CloseDownloadPanelButton_Click" ToolTip="关闭下载面板"/>
+                        </StackPanel>
+                    </Grid>
+
+                    <ScrollViewer Grid.Row="1" MaxHeight="220" Margin="0,8,0,0"
+                                  VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                        <StackPanel x:Name="DownloadList"/>
+                    </ScrollViewer>
+                </Grid>
+            </Border>
         </Grid>
 
         <!-- ============ 右侧影子边栏（默认收拢） ============ -->

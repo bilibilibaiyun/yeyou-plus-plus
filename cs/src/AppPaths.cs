@@ -8,6 +8,19 @@ namespace YeyouPlusPlus
     /// </summary>
     public static class AppPaths
     {
+        static AppPaths()
+        {
+            // 预创建下载目录：让下载处理器在 CEF UI 线程只做纯路径计算，避免目录创建 I/O。
+            try
+            {
+                var _ = DownloadDir;
+            }
+            catch
+            {
+                // 预创建失败时下载处理器仍会兜底。
+            }
+        }
+
         /// <summary>程序目录（exe 所在）。</summary>
         public static string BaseDir => AppDomain.CurrentDomain.BaseDirectory;
 
@@ -34,15 +47,39 @@ namespace YeyouPlusPlus
             }
         }
 
-        /// <summary>下载保存目录，可在设置中自定义。</summary>
-        public static string DownloadDir
+        /// <summary>下载目录解析缓存（含无效路径回退，结果缓存避免 CEF 线程重复 I/O）。</summary>
+        private static readonly object downloadDirSync = new object();
+        private static string cachedDownloadDir;
+
+        /// <summary>下载保存目录纯路径解析（与 DownloadDir 同源同回退，供 CEF 下载线程使用）。</summary>
+        public static string DownloadDirPath => GetDownloadDir();
+
+        /// <summary>下载保存目录，可在设置中自定义；无效时回退到数据目录 downloads。</summary>
+        public static string DownloadDir => GetDownloadDir();
+
+        /// <summary>下载目录设置变更后调用，使缓存失效，下次访问按新设置重新解析并预创建。</summary>
+        public static void InvalidateDownloadDir()
         {
-            get
+            lock (downloadDirSync)
             {
+                cachedDownloadDir = null;
+            }
+        }
+
+        private static string GetDownloadDir()
+        {
+            lock (downloadDirSync)
+            {
+                if (cachedDownloadDir != null)
+                {
+                    return cachedDownloadDir;
+                }
+
                 var custom = AppSettingsStore.Current.DownloadDirPath;
                 var dir = string.IsNullOrWhiteSpace(custom)
                     ? Path.Combine(DataDir, "downloads")
                     : custom.Trim();
+
                 try
                 {
                     Directory.CreateDirectory(dir);
@@ -52,6 +89,8 @@ namespace YeyouPlusPlus
                     dir = Path.Combine(DataDir, "downloads");
                     try { Directory.CreateDirectory(dir); } catch { }
                 }
+
+                cachedDownloadDir = dir;
                 return dir;
             }
         }

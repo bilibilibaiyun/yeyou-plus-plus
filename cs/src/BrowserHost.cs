@@ -445,35 +445,139 @@ namespace YeyouPlusPlus
 }
 
 /// <summary>
-/// 下载处理器：所有文件静默保存到设置的下载目录，重名自动加序号。
+/// 下载处理器：文件保存到设置的下载目录（进程内唯一判重），
+/// 并把下载进度 / 状态登记到 DownloadManager，供底部下载面板展示。
 /// </summary>
 public class BrowserDownloadHandler : IDownloadHandler
 {
     public void OnBeforeDownload(IWebBrowser chromiumWebBrowser, IBrowser browser,
         DownloadItem downloadItem, IBeforeDownloadCallback callback)
     {
-        if (!callback.IsDisposed)
+        if (callback.IsDisposed)
         {
-            var dir = AppPaths.DownloadDir;
-            var name = string.IsNullOrWhiteSpace(downloadItem.SuggestedFileName)
+            return;
+        }
+
+        string name;
+        string path;
+
+        try
+        {
+            // 纯路径解析（不创建目录）；目录已由 AppPaths 静态构造预创建。
+            var dir = AppPaths.DownloadDirPath;
+            name = string.IsNullOrWhiteSpace(downloadItem.SuggestedFileName)
                 ? "download.bin"
-                : downloadItem.SuggestedFileName;
+                : SanitizeFileName(downloadItem.SuggestedFileName);
+            // 纯内存判重（含进程内并发兜底），不在 CEF UI 线程做磁盘 I/O。
+            path = DownloadManager.Instance.ReservePath(dir, name);
+        }
+        catch
+        {
+            // 极端情况下目录/文件名不可用，回退到程序目录兜底，避免下载流程中断。
+            name = "download.bin";
+            path = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, name);
+        }
 
-            var path = Path.Combine(dir, name);
-            var stem = Path.GetFileNameWithoutExtension(name);
-            var ext = Path.GetExtension(name);
-            for (int i = 1; File.Exists(path); i++)
-            {
-                path = Path.Combine(dir, stem + "(" + i + ")" + ext);
-            }
+        try
+        {
+            // 先登记，UI 能立即看到「下载中」条目；登记失败不影响下载本身。
+            DownloadManager.Instance.Add(downloadItem.Id, name, path);
+        }
+        catch
+        {
+            // 忽略登记失败。
+        }
 
+        try
+        {
             callback.Continue(path, showDialog: false);
+        }
+        catch
+        {
+            // 忽略继续失败。
         }
     }
 
     public void OnDownloadUpdated(IWebBrowser chromiumWebBrowser, IBrowser browser,
         DownloadItem downloadItem, IDownloadItemCallback callback)
     {
+        // CefSharp 文档要求：IsValid=false 时不得再读取其它成员。
+        if (downloadItem == null || !downloadItem.IsValid)
+        {
+            return;
+        }
+
+        DownloadManager.Instance.Update(
+            downloadItem.Id,
+            downloadItem.PercentComplete,
+            downloadItem.ReceivedBytes,
+            downloadItem.TotalBytes,
+            downloadItem.IsInProgress,
+            downloadItem.IsComplete,
+            downloadItem.IsCancelled,
+            callback);
+    }
+
+    /// <summary>
+    /// 防御性清理文件名：替换非法字符、去尾点/空白，并规避 Windows 保留设备名
+    /// （CON/PRN/AUX/NUL/COM1~9/LPT1~9，命中时前缀下划线）。
+    /// </summary>
+    private static string SanitizeFileName(string name)
+    {
+        if (string.IsNullOrWhiteSpace(name))
+        {
+            return "download.bin";
+        }
+
+        var invalid = Path.GetInvalidFileNameChars();
+        var chars = name.ToCharArray();
+        for (int i = 0; i < chars.Length; i++)
+        {
+            if (Array.IndexOf(invalid, chars[i]) >= 0)
+            {
+                chars[i] = '_';
+            }
+        }
+
+        var cleaned = new string(chars).Trim().TrimEnd('.');
+        if (string.IsNullOrWhiteSpace(cleaned))
+        {
+            return "download.bin";
+        }
+
+        if (IsReservedBaseName(cleaned))
+        {
+            cleaned = "_" + cleaned;
+        }
+        return cleaned;
+    }
+
+    private static readonly string[] ReservedDeviceNames =
+        { "CON", "PRN", "AUX", "NUL" };
+
+    /// <summary>判断文件名去掉扩展名后的基名是否为 Windows 保留设备名。</summary>
+    private static bool IsReservedBaseName(string fileName)
+    {
+        var dot = fileName.IndexOf('.');
+        var baseName = dot > 0 ? fileName.Substring(0, dot) : fileName;
+        if (string.IsNullOrEmpty(baseName))
+        {
+            return false;
+        }
+
+        var up = baseName.ToUpperInvariant();
+        if (Array.IndexOf(ReservedDeviceNames, up) >= 0)
+        {
+            return true;
+        }
+
+        // COM1~COM9 / LPT1~LPT9。
+        if ((up.StartsWith("COM") || up.StartsWith("LPT")) &&
+            up.Length == 4 && up[3] >= '1' && up[3] <= '9')
+        {
+            return true;
+        }
+        return false;
     }
 }
 }
