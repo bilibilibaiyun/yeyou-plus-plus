@@ -1,6 +1,7 @@
 using System;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Media;
 
 namespace YeyouPlusPlus
 {
@@ -79,6 +80,27 @@ namespace YeyouPlusPlus
             // E767 = 有声，E74F = 静音。
             MuteButton.Content = muted ? "\uE74F" : "\uE767";
             MuteButton.ToolTip = muted ? "取消静音" : "静音";
+        }
+
+        /// <summary>
+        /// 白色样式（主页视图下叠在壁纸上时使用）：图标与百分比文字改为白色并加柔和阴影；
+        /// light=false 时恢复主题文字色。
+        /// </summary>
+        public void SetLightStyle(bool light)
+        {
+            var shadow = light ? TryFindResource("HomeTextShadow") as System.Windows.Media.Effects.Effect : null;
+            MuteButton.Effect = shadow;
+            VolumeText.Effect = shadow;
+            if (light)
+            {
+                MuteButton.Foreground = Brushes.White;
+                VolumeText.Foreground = Brushes.White;
+            }
+            else
+            {
+                MuteButton.SetResourceReference(Control.ForegroundProperty, "Theme.TextPrimary");
+                VolumeText.SetResourceReference(TextBlock.ForegroundProperty, "Theme.TextSecondary");
+            }
         }
     }
 }

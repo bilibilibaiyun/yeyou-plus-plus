@@ -74,7 +74,7 @@ namespace YeyouPlusPlus
         private GridLength immersiveSidebarWidth;
         private GridLength immersiveShadowSidebarWidth;
         private Visibility immersiveSidebarVisibility;
-        private Visibility immersiveShadowSidebarVisibility;
+        private bool immersiveShadowPopupOpen;
         private Visibility immersiveTabBarVisibility;
         private Visibility immersiveBookmarkBarVisibility;
         private Visibility immersiveToolbarVisibility;
@@ -89,7 +89,7 @@ namespace YeyouPlusPlus
             "主页图标连点 5 次，解锁隐藏的视频背景主题",
             "工具栏「变速」可让游戏 0.5x ~ 5x 变速",
             "「影子」可同屏小号多开，账号互不干扰",
-            "侧边栏「联机」生成 8 位码，可与手机或另一台电脑同屏",
+            "工具栏「联机」生成 8 位码，可与手机或另一台电脑同屏",
             "地址栏输入关键词按回车，即可搜索",
             "点星标收藏当前页，收藏夹随时找回",
             "右上角可切换日间 / 夜间模式",
@@ -98,6 +98,15 @@ namespace YeyouPlusPlus
         };
         private readonly DispatcherTimer tipsTimer;
         private int tipsIndex;
+
+        // ===== 主页提示胶囊（短句，固定四条） =====
+        private static readonly string[] HomeTipChips =
+        {
+            "变速齿轮在工具栏",
+            "影子多开小号",
+            "手机联机同屏玩",
+            "支持本地 swf"
+        };
 
         /// <summary>远程联机面板（主窗口内视图，合并主机 + 从机）。</summary>
         // PhoneBoxPanel 控件在 MainWindow.xaml 中以 x:Name="PhoneBoxPanel" 声明，由 InitializeComponent 生成。
@@ -266,19 +275,269 @@ namespace YeyouPlusPlus
             StateChanged += (s, e) => RepositionDownloadPopup();
 
             RenderQuickLinks();
+            RenderHomeTips();
             BookmarkBar.Refresh();
             RefreshSettingsView();
             UpdateThemeToggleIcon();
 
+            // 主页中上部内容按画面高度 27% 定位、搜索框按可用宽度等比缩小。
+            HomePanel.SizeChanged += HomePanel_SizeChanged;
+
+            // 影子浮层被点击外部关闭时同步折叠状态。
+            ShadowPopup.Closed += (s, e) => shadowSidebarExpanded = false;
+
+            // 主页右上角实时天气（失败静默隐藏）。
+            LoadHomeWeather();
+
             // 启动默认执行一次检查更新（网络失败静默）。
             RunUpdateCheck(manual: false);
+        }
+
+        // ================= 主页布局：定位 / 提示 / 天气 =================
+
+        /// <summary>
+        /// 地址栏胶囊宽度：工具栏宽度的 45%，限制在 280~760，且不超过中间星号列的可用宽度
+        /// （可用宽度不足 280 时按可用宽度显示，最小 120）。左右按钮组为 Auto 列，任何情况下不被挤压。
+        /// </summary>
+        private void BrowserToolbar_SizeChanged(object sender, SizeChangedEventArgs e)
+        {
+            // 工具栏左右内边距 8+10，胶囊左右外边距 4+4。
+            double available = BrowserToolbar.ActualWidth
+                               - ToolbarLeftGroup.ActualWidth - ToolbarRightGroup.ActualWidth - 26;
+            double width = BrowserToolbar.ActualWidth * 0.45;
+            if (width > available)
+            {
+                width = available;
+            }
+            if (width > 760)
+            {
+                width = 760;
+            }
+            if (width < 280)
+            {
+                width = Math.Max(available, 120);
+            }
+            AddressPill.Width = Math.Round(width);
+        }
+
+        /// <summary>主页壁纸仅在下述条件同时满足时显示：主页视图 + 非视频背景主题。</summary>
+        private void UpdateWallpaperVisibility()
+        {
+            bool show = HomePanel.Visibility == Visibility.Visible && !videoThemeActive;
+            HomeWallpaper.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+        }
+
+        /// <summary>
+        /// 搜索框竖直中心定在窗口高度约 28% 处（按窗口计，顶部标签栏 / 工具栏 / 书签栏占去的高度已扣除）；
+        /// 搜索框宽 560，窄窗口按可用宽度约 56% 缩小（最小 280）。
+        /// </summary>
+        private void HomePanel_SizeChanged(object sender, SizeChangedEventArgs e)
+        {
+            double w = HomePanel.ActualWidth;
+            double topBars = TabBarBorder.ActualHeight + BrowserToolbar.ActualHeight + BookmarkBar.ActualHeight;
+            double window = HomePanel.ActualHeight + topBars + StatusBarBorder.ActualHeight;
+            double top = 0.28 * window - topBars - HomeSearchPanel.Height / 2;
+            if (top < 0)
+            {
+                top = 0;
+            }
+            HomeCenterPanel.Margin = new Thickness(0, Math.Round(top), 0, 0);
+
+            if (w > 0)
+            {
+                double searchWidth = Math.Min(560, Math.Round(w * 0.56));
+                if (searchWidth < 280)
+                {
+                    searchWidth = 280;
+                }
+                HomeSearchPanel.Width = searchWidth;
+
+                // 提示胶囊：自然宽度（不换行）与可用宽度取小，超出时自动换行。
+                HomeTipPanel.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+                double natural = HomeTipPanel.DesiredSize.Width;
+                HomeTipPanel.Width = Math.Min(natural, Math.Max(0, w - 32));
+            }
+        }
+
+        /// <summary>把主页提示胶囊（固定四条短句）渲染成白色胶囊（宽度随文字自适应，完整内容在 ToolTip）。</summary>
+        private void RenderHomeTips()
+        {
+            HomeTipPanel.Children.Clear();
+            foreach (string tip in HomeTipChips)
+            {
+                var chip = new Border { Style = (Style)FindResource("TipChip"), ToolTip = tip };
+                chip.Child = new TextBlock
+                {
+                    Text = tip,
+                    FontSize = 12,
+                    TextTrimming = TextTrimming.CharacterEllipsis,
+                    Foreground = new SolidColorBrush(Color.FromRgb(0x3A, 0x3F, 0x47))
+                };
+                HomeTipPanel.Children.Add(chip);
+            }
+        }
+
+        /// <summary>后台获取天气，结果回到界面线程后更新文字；关闭开关或任何失败都保持隐藏且不发请求。</summary>
+        private async void LoadHomeWeather()
+        {
+            if (!AppSettingsStore.Current.ShowHomeWeather)
+            {
+                HomeWeatherPanel.Visibility = Visibility.Collapsed;
+                return;
+            }
+            WeatherInfo info = null;
+            try
+            {
+                info = await HomeWeatherService.GetAsync();
+            }
+            catch
+            {
+                info = null;
+            }
+            // 请求期间设置被关闭：丢弃结果并隐藏。
+            if (!AppSettingsStore.Current.ShowHomeWeather || info == null || HomeWeatherPanel == null)
+            {
+                HomeWeatherPanel.Visibility = Visibility.Collapsed;
+                return;
+            }
+            WeatherCityText.Text = info.City;
+            SetWeatherIcon(HomeWeatherService.KindFor(info.WeatherCode));
+            WeatherTempText.Text = Math.Round(info.Temperature) + "°C";
+            HomeWeatherPanel.Visibility = Visibility.Visible;
+        }
+
+        /// <summary>
+        /// 天气图标：晴用 IconFont 太阳字形；其余天气用 XAML 绘制（云 + 可选的太阳圆点 / 雨丝 / 雪点 / 闪电），
+        /// 因为部分 Windows 版本的 Segoe MDL2 Assets 没有天气字形。
+        /// </summary>
+        private void SetWeatherIcon(string kind)
+        {
+            bool clear = kind == "clear";
+            WeatherIconText.Visibility = clear ? Visibility.Visible : Visibility.Collapsed;
+            WeatherIconDrawing.Visibility = clear ? Visibility.Collapsed : Visibility.Visible;
+            if (clear)
+            {
+                WeatherIconText.Text = "\uE706";
+                return;
+            }
+
+            // 少云：云朵左上方露出黄色太阳圆点（圆点在 XAML 中位于云朵图层之下）。
+            WeatherSunDot.Visibility = kind == "partly" ? Visibility.Visible : Visibility.Collapsed;
+
+            // 云朵：两个圆 + 底部矩形合并（同一填充色，重叠处自然融合）；有降水时整体上移给下方留空。
+            bool precipitation = kind == "rain" || kind == "snow" || kind == "thunder";
+            var cloud = new GeometryGroup();
+            cloud.Children.Add(new EllipseGeometry(new Point(9, 13.5), 4.5, 4.5));
+            cloud.Children.Add(new EllipseGeometry(new Point(15, 11.5), 5.5, 5.5));
+            cloud.Children.Add(new RectangleGeometry(new Rect(7, 12.5, 12, 6)));
+            if (precipitation)
+            {
+                cloud.Transform = new TranslateTransform(0, -2);
+            }
+
+            var fill = new GeometryGroup();
+            fill.Children.Add(cloud);
+
+            var strokes = new GeometryGroup();
+            switch (kind)
+            {
+                case "rain":
+                    strokes.Children.Add(Line(9, 18.5, 8, 22));
+                    strokes.Children.Add(Line(13.5, 18.5, 12.5, 22));
+                    strokes.Children.Add(Line(18, 18.5, 17, 22));
+                    break;
+                case "snow":
+                    fill.Children.Add(new EllipseGeometry(new Point(9, 20.5), 1.3, 1.3));
+                    fill.Children.Add(new EllipseGeometry(new Point(13.5, 21.5), 1.3, 1.3));
+                    fill.Children.Add(new EllipseGeometry(new Point(18, 20.5), 1.3, 1.3));
+                    break;
+                case "thunder":
+                    var bolt = new StreamGeometry();
+                    using (var ctx = bolt.Open())
+                    {
+                        ctx.BeginFigure(new Point(13.5, 16.5), true, true);
+                        ctx.LineTo(new Point(10.5, 21), true, true);
+                        ctx.LineTo(new Point(13, 21), true, true);
+                        ctx.LineTo(new Point(12, 24), true, true);
+                        ctx.LineTo(new Point(15.5, 19.5), true, true);
+                        ctx.LineTo(new Point(13.2, 19.5), true, true);
+                    }
+                    fill.Children.Add(bolt);
+                    break;
+            }
+
+            WeatherIconFill.Data = fill;
+            WeatherIconStroke.Data = strokes;
+        }
+
+        private static StreamGeometry Line(double x1, double y1, double x2, double y2)
+        {
+            var g = new StreamGeometry();
+            using (var ctx = g.Open())
+            {
+                ctx.BeginFigure(new Point(x1, y1), false, false);
+                ctx.LineTo(new Point(x2, y2), true, false);
+            }
+            return g;
+        }
+
+        /// <summary>
+        /// 底部状态栏模式：主页视图下底部条透明（壁纸铺到窗口最底部）、状态文字居中并带浅色胶囊底，
+        /// 保留音量条（白色样式叠在壁纸上，后台标签的游戏还在出声时可调），隐藏帧率（红字在壁纸上刺眼）；
+        /// 其他视图恢复为细条（左侧状态文字、中间提示、右侧音量条与帧率），
+        /// 视频背景主题激活时保持半透明玻璃底色，否则使用 Theme.CardBg。
+        /// </summary>
+        private void ApplyStatusBarMode(bool homeView)
+        {
+            if (homeView)
+            {
+                StatusBarBorder.Background = Brushes.Transparent;
+                StatusBarBorder.BorderThickness = new Thickness(0);
+                StatusBarBorder.Padding = new Thickness(10, 4, 10, 10);
+                StatusCapsule.Background = new SolidColorBrush(Color.FromArgb(0xB0, 0xFF, 0xFF, 0xFF));
+                StatusCapsule.Padding = new Thickness(12, 4, 12, 4);
+                StatusCapsule.HorizontalAlignment = HorizontalAlignment.Center;
+                StatusText.Foreground = new SolidColorBrush(Color.FromRgb(0x3A, 0x3F, 0x47));
+                StatusText.TextAlignment = TextAlignment.Center;
+                Grid.SetColumn(StatusCapsule, 1);
+                TipsText.Visibility = Visibility.Collapsed;
+                StatusRightPanel.Visibility = Visibility.Visible;
+                VolumeBar.Visibility = Visibility.Visible;
+                FpsText.Visibility = Visibility.Collapsed;
+                VolumeBar.SetLightStyle(true);
+            }
+            else
+            {
+                if (videoThemeActive)
+                {
+                    StatusBarBorder.Background = new SolidColorBrush(
+                        Color.FromArgb(0x80, 0xFF, 0xFF, 0xFF));
+                }
+                else
+                {
+                    StatusBarBorder.SetResourceReference(Border.BackgroundProperty, "Theme.CardBg");
+                }
+                StatusBarBorder.BorderThickness = new Thickness(0, 1, 0, 0);
+                StatusBarBorder.Padding = new Thickness(10, 0, 10, 0);
+                StatusCapsule.Background = Brushes.Transparent;
+                StatusCapsule.Padding = new Thickness(0);
+                StatusCapsule.HorizontalAlignment = HorizontalAlignment.Left;
+                StatusText.SetResourceReference(TextBlock.ForegroundProperty, "Theme.TextSecondary");
+                StatusText.TextAlignment = TextAlignment.Left;
+                Grid.SetColumn(StatusCapsule, 0);
+                TipsText.Visibility = Visibility.Visible;
+                StatusRightPanel.Visibility = Visibility.Visible;
+                VolumeBar.Visibility = Visibility.Visible;
+                FpsText.Visibility = Visibility.Visible;
+                VolumeBar.SetLightStyle(false);
+            }
         }
 
         // ================= 标题（帧率 + 缓存量） =================
 
         private void UpdateTitle()
         {
-            // 帧率移到侧边栏顶部红色显示（标题栏文字颜色受系统控制、无法单独改红），
+            // 帧率在底部细条右侧红色显示（标题栏文字颜色受系统控制、无法单独改红），
             // 标题栏只保留缓存量。
             Title = string.Format("页游++   ｜   缓存 {0}", FormatBytes(lastCacheSize));
             FpsText.Text = fps + " FPS";
@@ -596,6 +855,8 @@ namespace YeyouPlusPlus
         private void RenderTabs()
         {
             TabStrip.Children.Clear();
+            var iconFont = (FontFamily)FindResource("IconFont");
+            var closeStyle = (Style)FindResource("TabCloseButton");
             for (int i = 0; i < tabs.Count; i++)
             {
                 int idx = i;
@@ -606,6 +867,7 @@ namespace YeyouPlusPlus
                     title = title.Substring(0, 16);
                 }
 
+                // 标签内容：标题 + 关闭按钮（关闭按钮悬停 / 激活时才显示，样式见 TabCloseButton）。
                 var grid = new Grid { Width = 168, MaxWidth = 168 };
                 grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
                 grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -616,24 +878,16 @@ namespace YeyouPlusPlus
                     FontSize = 12,
                     TextTrimming = TextTrimming.CharacterEllipsis,
                     VerticalAlignment = VerticalAlignment.Center,
-                    Margin = new Thickness(10, 0, 2, 0)
+                    Margin = new Thickness(6, 0, 6, 0)
                 };
                 Grid.SetColumn(titleText, 0);
                 grid.Children.Add(titleText);
 
                 var closeBtn = new Button
                 {
+                    Style = closeStyle,
                     Content = "\uE711",
-                    FontFamily = (FontFamily)FindResource("IconFont"),
-                    FontSize = 10,
-                    Width = 22,
-                    Height = 22,
-                    Padding = new Thickness(0),
-                    Background = Brushes.Transparent,
-                    BorderThickness = new Thickness(0),
-                    VerticalAlignment = VerticalAlignment.Center,
-                    Margin = new Thickness(0, 0, 4, 0),
-                    Cursor = Cursors.Hand,
+                    FontFamily = iconFont,
                     ToolTip = "关闭标签页"
                 };
                 closeBtn.Click += (s, e) => { e.Handled = true; CloseTab(idx); };
@@ -645,8 +899,7 @@ namespace YeyouPlusPlus
                     Style = (Style)FindResource("TabButton"),
                     IsChecked = i == activeTabIndex,
                     Content = grid,
-                    Padding = new Thickness(0, 5, 0, 5),
-                    Margin = new Thickness(0, 0, 4, 4),
+                    Margin = new Thickness(0, 0, 2, 0),
                     Tag = idx
                 };
                 tb.Click += (s, e) =>
@@ -687,6 +940,10 @@ namespace YeyouPlusPlus
             NavHomeButton.Tag = view == "home" ? "selected" : null;
             NavSettingsButton.Tag = view == "settings" ? "selected" : null;
             NavPhoneBoxButton.Tag = view == "phonebox" ? "selected" : null;
+
+            // 底部状态栏：主页视图透明胶囊（壁纸铺到窗口底部），其余视图细条。
+            ApplyStatusBarMode(view == "home");
+            UpdateWallpaperVisibility();
 
             // 浏览器视图自动收拢侧边栏，其他视图自动展开。
             var wantCollapsed = view == "browser";
@@ -762,10 +1019,14 @@ namespace YeyouPlusPlus
             ThemeToggleButton.Content = ThemeManager.IsDark ? "\uE706" : "\uE708";
         }
 
+        /// <summary>
+        /// 收拢 / 展开侧边栏的逻辑保留（折叠容器内元素随之切换），
+        /// 但左侧栏已从界面移除：SidebarColumn 宽度恒为 0。
+        /// </summary>
         private void ToggleSidebar()
         {
             sidebarCollapsed = !sidebarCollapsed;
-            SidebarColumn.Width = new GridLength(sidebarCollapsed ? 56 : 164);
+            SidebarColumn.Width = new GridLength(0);
             SidebarHeader.Visibility = sidebarCollapsed ? Visibility.Collapsed : Visibility.Visible;
             NavHomeText.Visibility = sidebarCollapsed ? Visibility.Collapsed : Visibility.Visible;
             NavPhoneBoxText.Visibility = sidebarCollapsed ? Visibility.Collapsed : Visibility.Visible;
@@ -873,23 +1134,27 @@ namespace YeyouPlusPlus
             UpdateVideoThemeButtons();
         }
 
-        /// <summary>隐藏主题激活时，把侧边栏 / 标签栏 / 状态栏改为半透明白色液态玻璃，让视频透出铺满全界面。</summary>
+        /// <summary>隐藏主题激活时，把标签栏 / 工具栏 / 状态栏改为半透明白色液态玻璃，并收起主页壁纸让视频透出。</summary>
         private void ApplyGlassEffect()
         {
             var glass = new SolidColorBrush(Color.FromArgb(0x80, 0xFF, 0xFF, 0xFF));
             Sidebar.Background = glass;
             TabBarBorder.Background = glass;
+            BrowserToolbar.Background = glass;
             StatusBarBorder.Background = glass;
             ShadowSidebar.Background = glass;
+            UpdateWallpaperVisibility();
         }
 
-        /// <summary>切回经典主题时，恢复侧边栏 / 标签栏 / 状态栏的动态资源引用（保持日夜主题联动）。</summary>
+        /// <summary>切回经典主题时，恢复标签栏 / 工具栏 / 状态栏的动态资源引用（保持日夜主题联动）并还原主页壁纸。</summary>
         private void RestoreSolidBackgrounds()
         {
             Sidebar.SetResourceReference(Border.BackgroundProperty, "Theme.SidebarBg");
             TabBarBorder.SetResourceReference(Border.BackgroundProperty, "Theme.TabBarBg");
+            BrowserToolbar.SetResourceReference(Border.BackgroundProperty, "Theme.TabBarBg");
             StatusBarBorder.SetResourceReference(Border.BackgroundProperty, "Theme.CardBg");
             ShadowSidebar.SetResourceReference(Border.BackgroundProperty, "Theme.SidebarBg");
+            UpdateWallpaperVisibility();
         }
 
         /// <summary>主题切换按钮：在隐藏主题 / 经典主题间自由切换。</summary>
@@ -1015,9 +1280,24 @@ namespace YeyouPlusPlus
         {
             if (e.Key == Key.Enter)
             {
-                OpenInTab(HomeSearchBox.Text);
-                HomeSearchBox.Text = string.Empty;
+                SubmitHomeSearch();
             }
+        }
+
+        /// <summary>搜索框回车与蓝色搜索按钮共用的搜索动作：在标签中打开并清空输入。</summary>
+        private void SubmitHomeSearch()
+        {
+            if (string.IsNullOrWhiteSpace(HomeSearchBox.Text))
+            {
+                return;
+            }
+            OpenInTab(HomeSearchBox.Text);
+            HomeSearchBox.Text = string.Empty;
+        }
+
+        private void HomeSearchButton_Click(object sender, RoutedEventArgs e)
+        {
+            SubmitHomeSearch();
         }
 
         private void HomeSearchBox_TextChanged(object sender, TextChangedEventArgs e)
@@ -1033,6 +1313,18 @@ namespace YeyouPlusPlus
             {
                 Navigate(AddressBox.Text);
             }
+        }
+
+        /// <summary>地址栏为空时显示占位文字「搜索网址或 Web 地址」。</summary>
+        private void AddressBox_TextChanged(object sender, TextChangedEventArgs e)
+        {
+            if (AddressHint == null)
+            {
+                return;
+            }
+            AddressHint.Visibility = string.IsNullOrEmpty(AddressBox.Text)
+                ? Visibility.Visible
+                : Visibility.Collapsed;
         }
 
         // ================= 本地 swf 游玩 =================
@@ -1266,6 +1558,21 @@ namespace YeyouPlusPlus
             ApplyBookmarkBarVisibility();
         }
 
+        /// <summary>「主页显示天气」开关：立即保存并生效；关闭时彻底不再发起天气请求。</summary>
+        private void ShowWeatherCheckBox_Changed(object sender, RoutedEventArgs e)
+        {
+            AppSettingsStore.Current.ShowHomeWeather = ShowWeatherCheckBox.IsChecked == true;
+            AppSettingsStore.Save();
+            if (ShowWeatherCheckBox.IsChecked == true)
+            {
+                LoadHomeWeather();
+            }
+            else
+            {
+                HomeWeatherPanel.Visibility = Visibility.Collapsed;
+            }
+        }
+
         /// <summary>按当前设置的搜索引擎 key 回填下拉框选中项。</summary>
         private void SelectSearchEngine(string key)
         {
@@ -1491,110 +1798,135 @@ namespace YeyouPlusPlus
         private void RenderQuickLinks()
         {
             QuickLinkPanel.Children.Clear();
+            var iconFont = (FontFamily)FindResource("IconFont");
+            var buttonStyle = (Style)FindResource("QuickLinkButton");
+            var blockStyle = (Style)FindResource("QuickLinkIconBlock");
+            var shadow = (System.Windows.Media.Effects.Effect)FindResource("HomeTextShadow");
+            int firstEmpty = -1;
 
             for (int i = 0; i < QuickLinks.SlotCount; i++)
             {
-                int index = i;
-                var item = QuickLinks.Get(index);
-                var display = QuickLinks.GetDisplayName(item);
-
-                var stack = new StackPanel
-                {
-                    HorizontalAlignment = HorizontalAlignment.Center,
-                    VerticalAlignment = VerticalAlignment.Center
-                };
-
+                var item = QuickLinks.Get(i);
                 if (item == null)
                 {
-                    stack.Children.Add(new TextBlock
+                    if (firstEmpty < 0)
                     {
-                        Text = "\uE710",
-                        FontFamily = (FontFamily)FindResource("IconFont"),
-                        FontSize = 20,
-                        HorizontalAlignment = HorizontalAlignment.Center,
-                        Foreground = (Brush)FindResource("Theme.TextSecondary")
-                    });
-                    stack.Children.Add(new TextBlock
-                    {
-                        Text = "添加",
-                        FontSize = 11,
-                        Margin = new Thickness(0, 5, 0, 0),
-                        HorizontalAlignment = HorizontalAlignment.Center,
-                        Foreground = (Brush)FindResource("Theme.TextSecondary")
-                    });
+                        firstEmpty = i;
+                    }
+                    continue;
                 }
-                else
+
+                int index = i;
+                var display = QuickLinks.GetDisplayName(item);
+
+                // 图标块（56x56 圆角 14 半透明白底）：站点图标，缺失时回退地球字形。
+                var block = new Border { Style = blockStyle };
+                UIElement icon = null;
+                if (!string.IsNullOrEmpty(item.IconPath) && File.Exists(item.IconPath))
                 {
-                    UIElement icon = null;
-                    if (!string.IsNullOrEmpty(item.IconPath) && File.Exists(item.IconPath))
+                    try
                     {
-                        try
-                        {
-                            var bi = new BitmapImage();
-                            bi.BeginInit();
-                            bi.CacheOption = BitmapCacheOption.OnLoad;
-                            bi.UriSource = new Uri(item.IconPath);
-                            bi.DecodePixelWidth = 34;
-                            bi.EndInit();
-                            bi.Freeze();
-                            icon = new Image { Source = bi, Width = 34, Height = 34 };
-                        }
-                        catch
-                        {
-                            icon = null;
-                        }
+                        var bi = new BitmapImage();
+                        bi.BeginInit();
+                        bi.CacheOption = BitmapCacheOption.OnLoad;
+                        bi.UriSource = new Uri(item.IconPath);
+                        bi.DecodePixelWidth = 68;
+                        bi.EndInit();
+                        bi.Freeze();
+                        icon = new Image { Source = bi, Width = 34, Height = 34 };
                     }
-                    if (icon == null)
+                    catch
                     {
-                        icon = new TextBlock
-                        {
-                            Text = "\uE774",
-                            FontFamily = (FontFamily)FindResource("IconFont"),
-                            FontSize = 22,
-                            HorizontalAlignment = HorizontalAlignment.Center,
-                            Foreground = (Brush)FindResource("Theme.Accent")
-                        };
+                        icon = null;
                     }
-                    stack.Children.Add(icon);
-                    stack.Children.Add(new TextBlock
-                    {
-                        Text = display,
-                        FontSize = 11,
-                        Margin = new Thickness(0, 6, 0, 0),
-                        MaxWidth = 82,
-                        TextTrimming = TextTrimming.CharacterEllipsis,
-                        HorizontalAlignment = HorizontalAlignment.Center,
-                        Foreground = (Brush)FindResource("Theme.TextPrimary")
-                    });
                 }
+                if (icon == null)
+                {
+                    icon = new TextBlock
+                    {
+                        Text = "\uE774",
+                        FontFamily = iconFont,
+                        FontSize = 24,
+                        HorizontalAlignment = HorizontalAlignment.Center,
+                        VerticalAlignment = VerticalAlignment.Center,
+                        Foreground = (Brush)FindResource("Theme.Accent")
+                    };
+                }
+                block.Child = icon;
+
+                var stack = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center };
+                stack.Children.Add(block);
+                stack.Children.Add(new TextBlock
+                {
+                    Text = display,
+                    FontSize = 11,
+                    Margin = new Thickness(0, 6, 0, 0),
+                    MaxWidth = 76,
+                    TextTrimming = TextTrimming.CharacterEllipsis,
+                    TextAlignment = TextAlignment.Center,
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    Foreground = Brushes.White,
+                    Effect = shadow
+                });
 
                 var btn = new Button
                 {
-                    Width = 90,
-                    Height = 84,
-                    Margin = new Thickness(7),
-                    HorizontalAlignment = HorizontalAlignment.Center,
-                    VerticalAlignment = VerticalAlignment.Center,
+                    Style = buttonStyle,
                     Tag = index,
                     Content = stack,
-                    ToolTip = item != null ? item.Url : "点击添加快捷入口"
+                    ToolTip = item.Url
                 };
                 btn.Click += QuickLinkButton_Click;
 
-                if (item != null)
+                var menu = new ContextMenu();
+                var deleteItem = new MenuItem { Header = "删除", Tag = index, FontSize = 13 };
+                deleteItem.Click += (s, e) =>
                 {
-                    var menu = new ContextMenu();
-                    var deleteItem = new MenuItem { Header = "删除", Tag = index, FontSize = 13 };
-                    deleteItem.Click += (s, e) =>
-                    {
-                        QuickLinks.Remove((int)deleteItem.Tag);
-                        RenderQuickLinks();
-                        SetStatus("已删除快捷入口");
-                    };
-                    menu.Items.Add(deleteItem);
-                    btn.ContextMenu = menu;
-                }
+                    QuickLinks.Remove((int)deleteItem.Tag);
+                    RenderQuickLinks();
+                    SetStatus("已删除快捷入口");
+                };
+                menu.Items.Add(deleteItem);
+                btn.ContextMenu = menu;
 
+                QuickLinkPanel.Children.Add(btn);
+            }
+
+            // 末尾「+」添加快捷方式（仅在还有空位时显示，添加到第一个空位）。
+            if (firstEmpty >= 0)
+            {
+                int index = firstEmpty;
+                var addBlock = new Border { Style = blockStyle };
+                addBlock.Child = new TextBlock
+                {
+                    Text = "\uE710",
+                    FontFamily = iconFont,
+                    FontSize = 18,
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    VerticalAlignment = VerticalAlignment.Center,
+                    Foreground = new SolidColorBrush(Color.FromRgb(0x3A, 0x3F, 0x47))
+                };
+                var stack = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center };
+                stack.Children.Add(addBlock);
+                stack.Children.Add(new TextBlock
+                {
+                    Text = "添加快捷方式",
+                    MaxWidth = 76,
+                    TextTrimming = TextTrimming.CharacterEllipsis,
+                    FontSize = 11,
+                    Margin = new Thickness(0, 6, 0, 0),
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    Foreground = Brushes.White,
+                    Effect = shadow
+                });
+                var btn = new Button
+                {
+                    Style = buttonStyle,
+                    Tag = index,
+                    Content = stack,
+                    ToolTip = "点击添加快捷入口"
+                };
+                btn.Click += QuickLinkButton_Click;
                 QuickLinkPanel.Children.Add(btn);
             }
         }
@@ -1724,12 +2056,11 @@ namespace YeyouPlusPlus
             var border = new Border
             {
                 Margin = new Thickness(0, 0, 0, 6),
-                Padding = new Thickness(12, 10, 12, 10),
-                CornerRadius = new CornerRadius(10),
-                BorderThickness = new Thickness(1)
+                Padding = new Thickness(12, 8, 12, 8),
+                CornerRadius = new CornerRadius(8),
+                BorderThickness = new Thickness(0)
             };
-            border.SetResourceReference(Border.BackgroundProperty, "Theme.CardBg");
-            border.SetResourceReference(Border.BorderBrushProperty, "Theme.Border");
+            border.SetResourceReference(Border.BackgroundProperty, "Theme.WindowBg");
 
             var root = new StackPanel();
 
@@ -1819,10 +2150,8 @@ namespace YeyouPlusPlus
         {
             var btn = new Button
             {
+                Style = (Style)FindResource("SmallButton"),
                 Content = text,
-                FontSize = 11,
-                Height = 26,
-                Padding = new Thickness(10, 0, 10, 0),
                 Margin = new Thickness(0, 0, 6, 0),
                 IsEnabled = enabled
             };
@@ -2011,18 +2340,18 @@ namespace YeyouPlusPlus
             immersiveSidebarWidth = SidebarColumn.Width;
             immersiveShadowSidebarWidth = ShadowSidebarColumn.Width;
             immersiveSidebarVisibility = Sidebar.Visibility;
-            immersiveShadowSidebarVisibility = ShadowSidebar.Visibility;
+            immersiveShadowPopupOpen = ShadowPopup.IsOpen;
             immersiveTabBarVisibility = TabBarBorder.Visibility;
             immersiveBookmarkBarVisibility = BookmarkBar.Visibility;
             immersiveToolbarVisibility = BrowserToolbar.Visibility;
             immersiveStatusBarVisibility = StatusBarBorder.Visibility;
             immersiveContainerBg = BrowserContainer.Background;
 
-            // 隐藏左侧边栏（列宽 0 + Collapsed）、右侧影子边栏、顶部标签条、书签栏、浏览器工具栏、底部状态栏（含音量条）。
+            // 隐藏左侧边栏（列宽 0 + Collapsed）、影子浮层、顶部标签条、书签栏、浏览器工具栏、底部状态栏（含音量条）。
             SidebarColumn.Width = new GridLength(0);
             Sidebar.Visibility = Visibility.Collapsed;
             ShadowSidebarColumn.Width = new GridLength(0);
-            ShadowSidebar.Visibility = Visibility.Collapsed;
+            SetShadowSidebar(false);
             TabBarBorder.Visibility = Visibility.Collapsed;
             BookmarkBar.Visibility = Visibility.Collapsed;
             BrowserToolbar.Visibility = Visibility.Collapsed;
@@ -2104,11 +2433,12 @@ namespace YeyouPlusPlus
             }
             BrowserContainer.Background = immersiveContainerBg;
 
-            // 还原全部 UI 状态。
+            // 还原全部 UI 状态（影子浮层走 SetShadowSidebar，保证 shadowSidebarExpanded /
+            // ShadowContent.Visibility / 列表内容一并同步，不能直写 IsOpen）。
             SidebarColumn.Width = immersiveSidebarWidth;
             ShadowSidebarColumn.Width = immersiveShadowSidebarWidth;
             Sidebar.Visibility = immersiveSidebarVisibility;
-            ShadowSidebar.Visibility = immersiveShadowSidebarVisibility;
+            SetShadowSidebar(immersiveShadowPopupOpen);
             TabBarBorder.Visibility = immersiveTabBarVisibility;
             BookmarkBar.Visibility = immersiveBookmarkBarVisibility;
             BrowserToolbar.Visibility = immersiveToolbarVisibility;
@@ -2125,31 +2455,30 @@ namespace YeyouPlusPlus
             SetShadowSidebar(!shadowSidebarExpanded);
         }
 
+        /// <summary>打开 / 关闭影子浮层（Popup 锚定工具栏影子按钮，可盖在网页之上）。</summary>
         private void SetShadowSidebar(bool expanded)
         {
             shadowSidebarExpanded = expanded;
-            ShadowSidebarColumn.Width = new GridLength(expanded ? 220 : 40);
+            ShadowSidebarColumn.Width = new GridLength(0);
             ShadowContent.Visibility = expanded ? Visibility.Visible : Visibility.Collapsed;
+            ShadowPopup.IsOpen = expanded;
             if (expanded)
             {
                 RenderShadowList();
             }
         }
 
-        /// <summary>导航到某个网站后检查：若有影子则自动展开右侧边栏。</summary>
+        /// <summary>
+        /// 导航到某个网站后检查：若有影子则给影子按钮加小圆点提示（不自动弹出浮层打扰用户）。
+        /// </summary>
         private void CheckShadowAutoExpand()
         {
             var h = CurrentHost;
             var addr = h != null ? h.Address : string.Empty;
-            if (string.IsNullOrEmpty(addr) || addr == "about:blank")
-            {
-                return;
-            }
-            if (ShadowManager.HasShadowForHost(addr) && !shadowSidebarExpanded)
-            {
-                SetShadowSidebar(true);
-            }
-            else if (shadowSidebarExpanded)
+            bool hasShadow = !string.IsNullOrEmpty(addr) && addr != "about:blank"
+                             && ShadowManager.HasShadowForHost(addr);
+            ShadowDot.Visibility = hasShadow ? Visibility.Visible : Visibility.Collapsed;
+            if (shadowSidebarExpanded)
             {
                 RenderShadowList();
             }
@@ -2186,25 +2515,26 @@ namespace YeyouPlusPlus
 
             foreach (var sh in shadows)
             {
-                var grid = new Grid { Margin = new Thickness(0, 0, 0, 6) };
+                var grid = new Grid { Margin = new Thickness(0, 0, 0, 4) };
                 grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
                 grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
                 grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
                 var openBtn = new Button
                 {
+                    Style = (Style)FindResource("ShadowItemButton"),
                     Content = sh.Name,
                     Tag = sh.Id,
-                    Height = 32,
-                    FontSize = 12,
                     ToolTip = sh.Url
                 };
                 openBtn.Click += ShadowOpen_Click;
                 Grid.SetColumn(openBtn, 0);
                 grid.Children.Add(openBtn);
 
+                var iconStyle = (Style)FindResource("IconButton");
                 var renameBtn = new Button
                 {
+                    Style = iconStyle,
                     Content = "\uE70F",
                     FontFamily = (FontFamily)FindResource("IconFont"),
                     Tag = sh.Id,
@@ -2220,12 +2550,13 @@ namespace YeyouPlusPlus
 
                 var delBtn = new Button
                 {
+                    Style = iconStyle,
                     Content = "\uE74D",
                     FontFamily = (FontFamily)FindResource("IconFont"),
                     Tag = sh.Id,
                     Width = 28,
                     Height = 28,
-                    Margin = new Thickness(4, 0, 0, 0),
+                    Margin = new Thickness(2, 0, 0, 0),
                     FontSize = 11,
                     ToolTip = "删除影子"
                 };
@@ -2297,6 +2628,7 @@ namespace YeyouPlusPlus
                 ApplyActiveTab();
                 ShowView("browser");
                 AddressBox.Text = sh.Url;
+                SetShadowSidebar(false);
             }
             catch (Exception ex)
             {
@@ -2312,6 +2644,7 @@ namespace YeyouPlusPlus
             DownloadDirBox.Text = AppPaths.DownloadDir;
             CacheThresholdBox.Text = AppSettingsStore.Current.CacheCleanThresholdMB.ToString();
             ShowBookmarkBarCheckBox.IsChecked = AppSettingsStore.Current.ShowBookmarkBar;
+            ShowWeatherCheckBox.IsChecked = AppSettingsStore.Current.ShowHomeWeather;
             SelectSearchEngine(AppSettingsStore.Current.SearchEngine);
             CurrentVersionText.Text = "当前版本 v" + UpdateChecker.CurrentVersion;
             if (releases != null)

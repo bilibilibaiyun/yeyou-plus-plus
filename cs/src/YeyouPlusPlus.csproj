@@ -18,15 +18,16 @@
     <StartupObject>YeyouPlusPlus.Program</StartupObject>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
-    <Version>2.6.9</Version>
-    <AssemblyVersion>2.6.9.0</AssemblyVersion>
-    <FileVersion>2.6.9.0</FileVersion>
+    <Version>2.7.0</Version>
+    <AssemblyVersion>2.7.0.0</AssemblyVersion>
+    <FileVersion>2.7.0.0</FileVersion>
     <ApplicationIcon>..\..\assets\icon\app.ico</ApplicationIcon>
   </PropertyGroup>
 
   <ItemGroup>
     <None Include="..\..\assets\icon\app-64.png" Link="Assets\app-64.png" CopyToOutputDirectory="PreserveNewest"/>
     <None Include="..\..\assets\video\intro.mp4" Link="Assets\video\intro.mp4" CopyToOutputDirectory="PreserveNewest"/>
+    <None Include="..\..\assets\wallpaper\home-bg.jpg" Link="Assets\wallpaper\home-bg.jpg" CopyToOutputDirectory="PreserveNewest"/>
     <!-- OpenH264 软编码 native 库（Cisco 官方预编译 win64，BSD 许可）。 -->
     <None Include="native\openh264.dll" Link="openh264.dll" CopyToOutputDirectory="PreserveNewest"/>
   </ItemGroup>

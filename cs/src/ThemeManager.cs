@@ -4,7 +4,7 @@ using System.Windows.Media;
 namespace YeyouPlusPlus
 {
     /// <summary>
-    /// 主题管理：日间（白色 + 淡蓝）/ 夜间（黑色 + 荧光绿）。
+    /// 主题管理：日间（浅灰顶栏 + 白色卡片 + 蓝色强调）/ 夜间（深灰底 + 浅色文字）。
     /// 通过替换 Application.Resources 里的 Theme.* 画刷实现，所有
     /// 界面均以 DynamicResource 引用，替换后即时刷新。
     /// </summary>
@@ -26,16 +26,18 @@ namespace YeyouPlusPlus
 
         private static readonly ThemeColor[] ThemeColors =
         {
-            new ThemeColor("Theme.WindowBg",     "#F2F2F7", "#1B1B1F"),
-            new ThemeColor("Theme.SidebarBg",    "#FFFFFF", "#141416"),
-            new ThemeColor("Theme.CardBg",       "#FFFFFF", "#26262B"),
-            new ThemeColor("Theme.Accent",       "#007AFF", "#2BFF88"),
-            new ThemeColor("Theme.TextPrimary",  "#1C1C1E", "#F2F3F7"),
-            new ThemeColor("Theme.TextSecondary","#8E8E93", "#9AA0AC"),
-            new ThemeColor("Theme.Border",       "#E5E5EA", "#3A3A42"),
-            new ThemeColor("Theme.Hover",        "#E9E9EE", "#32323A"),
-            new ThemeColor("Theme.Danger",       "#FF3B30", "#FF5C5C"),
-            new ThemeColor("Theme.TabBarBg",     "#F2F2F7", "#202024"),
+            new ThemeColor("Theme.WindowBg",     "#F6F7F9", "#202124"),
+            new ThemeColor("Theme.SidebarBg",    "#FFFFFF", "#2B2C2F"),
+            new ThemeColor("Theme.CardBg",       "#FFFFFF", "#2B2C2F"),
+            new ThemeColor("Theme.Accent",       "#2F7BF5", "#4C8DF6"),
+            new ThemeColor("Theme.AccentHover",  "#2A6FE0", "#5C9AF8"),
+            new ThemeColor("Theme.TextPrimary",  "#2B2B2B", "#E6E7EA"),
+            new ThemeColor("Theme.TextSecondary","#7A7F87", "#9AA0A8"),
+            new ThemeColor("Theme.Border",       "#E3E6EA", "#3A3C42"),
+            new ThemeColor("Theme.Hover",        "#E5E7EB", "#33353A"),
+            new ThemeColor("Theme.Danger",       "#E5484D", "#FF6B6B"),
+            new ThemeColor("Theme.TabBarBg",     "#F6F7F9", "#202124"),
+            new ThemeColor("Theme.AddressBg",    "#EEF0F3", "#33353A"),
         };
 
         /// <summary>当前是否为夜间模式。</summary>

@@ -10,9 +10,11 @@
         Icon="pack://siteoforigin:,,,/Assets/app-64.png">
     <Grid>
         <Grid.ColumnDefinitions>
-            <ColumnDefinition x:Name="SidebarColumn" Width="164"/>
+            <!-- 左侧栏已移除：列宽恒为 0（名字保留，沉浸式 / 收拢逻辑仍引用） -->
+            <ColumnDefinition x:Name="SidebarColumn" Width="0"/>
             <ColumnDefinition Width="*"/>
-            <ColumnDefinition x:Name="ShadowSidebarColumn" Width="40"/>
+            <!-- 右侧影子栏改为浮层：列宽恒为 0（名字保留） -->
+            <ColumnDefinition x:Name="ShadowSidebarColumn" Width="0"/>
         </Grid.ColumnDefinitions>
 
         <!-- ============ 视频背景主题（隐藏彩蛋：主页连点 5 次切换） ============ -->
@@ -26,8 +28,8 @@
             </MediaElement.Effect>
         </MediaElement>
 
-        <!-- ============ 左侧边栏（可收拢） ============ -->
-        <Border x:Name="Sidebar" Grid.Column="0"
+        <!-- ============ 旧左侧边栏：命名元素全部保留，整体折叠（界面上不再显示） ============ -->
+        <Border x:Name="Sidebar" Grid.Column="0" Visibility="Collapsed"
                 Background="{DynamicResource Theme.SidebarBg}"
                 BorderBrush="{DynamicResource Theme.Border}" BorderThickness="0,0,1,0">
             <DockPanel>
@@ -37,8 +39,6 @@
                     <TextBlock x:Name="SidebarTitle" Text="页游++" FontSize="15" FontWeight="Bold"
                                VerticalAlignment="Center" Margin="9,0,0,0"
                                Foreground="{DynamicResource Theme.TextPrimary}"/>
-                    <TextBlock x:Name="FpsText" Text="0 FPS" FontSize="12" FontWeight="Bold"
-                               VerticalAlignment="Center" Margin="8,0,0,0" Foreground="#FF4D4F"/>
                 </StackPanel>
 
                 <Button x:Name="ToggleSidebarButton" DockPanel.Dock="Bottom"
@@ -80,205 +80,326 @@
                         </StackPanel>
                     </Button>
 
-                    <Grid Margin="0,2,0,0">
-                        <Button x:Name="NavSettingsButton" Style="{StaticResource SidebarButton}"
-                                Click="NavSettings_Click" ToolTip="设置">
-                            <StackPanel Orientation="Horizontal">
-                                <TextBlock Text="&#xE713;" FontFamily="{StaticResource IconFont}"
-                                           FontSize="15" Width="22" TextAlignment="Center"/>
-                                <TextBlock x:Name="NavSettingsText" Text="设置" Margin="9,0,0,0"/>
-                            </StackPanel>
-                        </Button>
-                        <Ellipse x:Name="UpdateBadge" Width="9" Height="9"
-                                 Fill="{DynamicResource Theme.Danger}"
-                                 Stroke="White" StrokeThickness="1.5"
-                                 HorizontalAlignment="Right" VerticalAlignment="Top"
-                                 Margin="0,3,10,0" Visibility="Collapsed"
-                                 ToolTip="发现新的稳定版本"/>
-                    </Grid>
+                    <Button x:Name="NavSettingsButton" Style="{StaticResource SidebarButton}"
+                            Click="NavSettings_Click" ToolTip="设置" Margin="0,2,0,0">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="&#xE713;" FontFamily="{StaticResource IconFont}"
+                                       FontSize="15" Width="22" TextAlignment="Center"/>
+                            <TextBlock x:Name="NavSettingsText" Text="设置" Margin="9,0,0,0"/>
+                        </StackPanel>
+                    </Button>
                 </StackPanel>
             </DockPanel>
         </Border>
 
-        <!-- ============ 主内容区 ============ -->
+        <!-- ============ 主内容区：标签栏 / 工具栏 / 书签栏 / 内容 / 底部状态 ============ -->
         <Grid Grid.Column="1">
             <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
                 <RowDefinition Height="Auto"/>
                 <RowDefinition Height="*"/>
                 <RowDefinition Height="Auto"/>
             </Grid.RowDefinitions>
 
-            <!-- 标签栏（常驻：任何视图下都能看到，点击标签随时回到对应网页） -->
-            <Border x:Name="TabBarBorder" Grid.Row="0"
+            <!-- 1. 标签栏：应用图标（回主页）+ 可滚动标签 + 「+」 + 日夜切换 -->
+            <Border x:Name="TabBarBorder" Grid.Row="0" Height="36"
                     Background="{DynamicResource Theme.TabBarBg}"
-                    Padding="8,5,8,5">
-                <DockPanel LastChildFill="False">
-                    <ScrollViewer DockPanel.Dock="Left"
-                                  HorizontalScrollBarVisibility="Hidden"
-                                  VerticalScrollBarVisibility="Disabled">
-                        <StackPanel x:Name="TabStrip" Orientation="Horizontal"/>
-                    </ScrollViewer>
-                    <Button x:Name="NewTabButton" DockPanel.Dock="Right"
-                            Style="{StaticResource IconButton}" Content="&#xE710;"
-                            Width="30" Height="26" FontSize="13"
-                            Click="NewTabButton_Click" ToolTip="新建标签页"/>
+                    Padding="6,0">
+                <DockPanel LastChildFill="True">
                     <Button x:Name="ThemeToggleButton" DockPanel.Dock="Right"
-                            Style="{StaticResource IconButton}"
-                            Width="30" Height="26" FontSize="13"
-                            Margin="0,0,4,0" Click="ThemeToggleButton_Click"
+                            Style="{StaticResource IconButton}" VerticalAlignment="Center"
+                            Click="ThemeToggleButton_Click"
                             ToolTip="切换日间 / 夜间模式"/>
+                    <Button x:Name="AppHomeButton" DockPanel.Dock="Left"
+                            Style="{StaticResource IconButton}" VerticalAlignment="Center"
+                            Margin="0,0,6,0" Click="NavHome_Click" ToolTip="返回主页">
+                        <Image Source="pack://siteoforigin:,,,/Assets/app-64.png"
+                               Width="18" Height="18" RenderOptions.BitmapScalingMode="HighQuality"/>
+                    </Button>
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <ScrollViewer Grid.Column="0"
+                                      HorizontalScrollBarVisibility="Hidden"
+                                      VerticalScrollBarVisibility="Disabled"
+                                      VerticalAlignment="Center">
+                            <StackPanel x:Name="TabStrip" Orientation="Horizontal"/>
+                        </ScrollViewer>
+                        <Button x:Name="NewTabButton" Grid.Column="1"
+                                Style="{StaticResource IconButton}" Content="&#xE710;"
+                                Width="26" Height="26" FontSize="13"
+                                VerticalAlignment="Center" Margin="2,0,4,0"
+                                Click="NewTabButton_Click" ToolTip="新建标签页"/>
+                    </Grid>
                 </DockPanel>
             </Border>
 
-            <!-- 内容区（书签栏 + 主页 / 浏览器 / 设置 三视图） -->
-            <Grid Grid.Row="1">
-                <Grid.RowDefinitions>
-                    <RowDefinition Height="Auto"/>
-                    <RowDefinition Height="*"/>
-                </Grid.RowDefinitions>
+            <!-- 2. 工具栏（主页 / 浏览器 / 设置等视图共用） -->
+            <Border x:Name="BrowserToolbar" Grid.Row="1"
+                    Background="{DynamicResource Theme.TabBarBg}"
+                    BorderBrush="{DynamicResource Theme.Border}" BorderThickness="0,0,0,1"
+                    Padding="8,5,10,5" SizeChanged="BrowserToolbar_SizeChanged">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <!-- 左右按钮组各占自身宽度（Auto），地址栏在中间星号列内水平居中，绝不挤压两侧按钮 -->
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
 
-                <!-- 书签栏（主页/浏览器视图顶部通栏，设置/联机视图隐藏） -->
-                <local:BookmarkBar x:Name="BookmarkBar" Grid.Row="0" Visibility="Collapsed"/>
+                    <!-- 左：导航图标（靠左） -->
+                    <StackPanel x:Name="ToolbarLeftGroup" Grid.Column="0" Orientation="Horizontal"
+                                VerticalAlignment="Center" HorizontalAlignment="Left">
+                        <Button x:Name="BackButton" Style="{StaticResource IconButton}" Content="&#xE72B;"
+                                Margin="0,0,2,0" Click="BackButton_Click" ToolTip="后退"/>
+                        <Button x:Name="ForwardButton" Style="{StaticResource IconButton}" Content="&#xE72A;"
+                                Margin="0,0,2,0" Click="ForwardButton_Click" ToolTip="前进"/>
+                        <Button x:Name="ReloadButton" Style="{StaticResource IconButton}" Content="&#xE72C;"
+                                Margin="0,0,2,0" Click="ReloadButton_Click" ToolTip="刷新"/>
+                        <Button x:Name="HomeButton" Style="{StaticResource IconButton}" Content="&#xE80F;"
+                                Click="HomeButton_Click" ToolTip="返回主页"/>
+                    </StackPanel>
 
-                <Grid Grid.Row="1">
-                <!-- 『主页』 -->
-                <Grid x:Name="HomePanel">
-                    <Viewbox x:Name="HomeViewbox" Stretch="Uniform"
-                             MaxWidth="860" MaxHeight="540"
-                             HorizontalAlignment="Center" VerticalAlignment="Center">
-                        <StackPanel Width="780" Height="440">
-                            <TextBlock Text="页游++" FontSize="46" FontWeight="Bold"
-                                       HorizontalAlignment="Center"
-                                       Foreground="{DynamicResource Theme.TextPrimary}"/>
-                            <TextBlock Text="行至水穷处，坐看云起时" FontSize="15"
-                                       HorizontalAlignment="Center" Margin="0,10,0,34"
-                                       Foreground="{DynamicResource Theme.TextSecondary}"/>
-
-                            <Grid Width="620" HorizontalAlignment="Center">
-                                <TextBox x:Name="HomeSearchBox" Height="52" FontSize="16"
-                                         Padding="18,0" KeyDown="HomeSearchBox_KeyDown"
-                                         TextChanged="HomeSearchBox_TextChanged"/>
-                                <TextBlock x:Name="HomeSearchHint" Text="搜索或输入网址" FontSize="16"
+                    <!-- 中：地址栏胶囊（宽度由代码按工具栏宽度 45% 计算，限制 280~760，且不超过本列可用宽度） -->
+                    <Border x:Name="AddressPill" Grid.Column="1" Height="34" Width="360" CornerRadius="17" Margin="4,0"
+                            Background="{DynamicResource Theme.AddressBg}"
+                            HorizontalAlignment="Center">
+                        <Border.Style>
+                            <Style TargetType="Border">
+                                <Setter Property="BorderBrush" Value="Transparent"/>
+                                <Setter Property="BorderThickness" Value="1"/>
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding IsKeyboardFocused, ElementName=AddressBox}" Value="True">
+                                        <Setter Property="BorderBrush" Value="{DynamicResource Theme.Accent}"/>
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Border.Style>
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Text="&#xE774;" FontFamily="{StaticResource IconFont}" FontSize="13"
+                                       Foreground="{DynamicResource Theme.TextSecondary}"
+                                       VerticalAlignment="Center" Margin="12,0,8,0" IsHitTestVisible="False"/>
+                            <Grid Grid.Column="1" Margin="0,0,12,0">
+                                <TextBox x:Name="AddressBox" Style="{StaticResource PillTextBox}"
+                                         KeyDown="AddressBox_KeyDown" TextChanged="AddressBox_TextChanged"
+                                         ToolTip="输入网址或搜索关键词"/>
+                                <TextBlock x:Name="AddressHint" Text="搜索网址或 Web 地址" FontSize="13"
                                            Foreground="{DynamicResource Theme.TextSecondary}"
-                                           VerticalAlignment="Center" Margin="19,0,0,0"
-                                           IsHitTestVisible="False"/>
-                                <TextBlock Text="&#xE721;" FontFamily="{StaticResource IconFont}"
-                                           FontSize="16" Foreground="{DynamicResource Theme.TextSecondary}"
-                                           HorizontalAlignment="Right" VerticalAlignment="Center"
-                                           Margin="0,0,18,0" IsHitTestVisible="False"/>
+                                           VerticalAlignment="Center" IsHitTestVisible="False"/>
                             </Grid>
+                        </Grid>
+                    </Border>
 
-                            <Button x:Name="OpenLocalSwfButton" Content="打开本地 swf"
-                                    Width="180" Height="38" Margin="0,16,0,0"
-                                    HorizontalAlignment="Center" Click="OpenLocalSwfButton_Click"
-                                    ToolTip="打开一个本地 .swf Flash 文件游玩"/>
+                    <!-- 右：功能图标（靠右） -->
+                    <StackPanel x:Name="ToolbarRightGroup" Grid.Column="2" Orientation="Horizontal"
+                                VerticalAlignment="Center" HorizontalAlignment="Right">
+                        <ComboBox x:Name="SpeedCombo" Width="60" Height="26" FontSize="12" Padding="8,2"
+                                  Margin="0,0,6,0" VerticalAlignment="Center" ToolTip="游戏变速"
+                                  SelectionChanged="SpeedCombo_SelectionChanged"/>
+                        <Button x:Name="ZoomButton" Style="{StaticResource IconButton}" Content="&#xE8A3;"
+                                Click="ZoomButton_Click" ToolTip="页面缩放"/>
+                        <Button x:Name="FavoriteButton" Style="{StaticResource IconButton}" Content="&#xE734;"
+                                Click="FavoriteButton_Click" ToolTip="收藏当前页"/>
+                        <Button x:Name="FavoritesButton" Style="{StaticResource IconButton}" Content="&#xE700;"
+                                Click="FavoritesButton_Click" ToolTip="收藏夹"/>
+                        <Button x:Name="ShadowToggleButton" Style="{StaticResource IconButton}"
+                                Click="ShadowToggleButton_Click" ToolTip="影子：同一网站多套独立数据">
+                            <Grid>
+                                <TextBlock x:Name="ShadowToggleIcon" Text="&#xE716;"
+                                           FontFamily="{StaticResource IconFont}" FontSize="14"
+                                           HorizontalAlignment="Center"/>
+                                <Ellipse x:Name="ShadowDot" Width="6" Height="6"
+                                         Fill="{DynamicResource Theme.Accent}"
+                                         Stroke="{DynamicResource Theme.CardBg}" StrokeThickness="1"
+                                         HorizontalAlignment="Right" VerticalAlignment="Top"
+                                         Margin="0,3,3,0" Visibility="Collapsed"/>
+                            </Grid>
+                        </Button>
+                        <Button x:Name="PhoneBoxButton" Style="{StaticResource IconButton}" Content="&#xE717;"
+                                Click="NavPhoneBox_Click" ToolTip="远程联机"/>
+                        <Button x:Name="HistoryButton" Style="{StaticResource IconButton}" Content="&#xE81C;"
+                                Click="NavHistory_Click" ToolTip="历史记录"/>
+                        <Button x:Name="DownloadsButton" Style="{StaticResource IconButton}" Content="&#xE896;"
+                                Click="DownloadsButton_Click" ToolTip="下载"/>
+                        <Button x:Name="ClearCacheButton" Style="{StaticResource IconButton}" Content="&#xE74D;"
+                                Click="ClearCacheButton_Click" ToolTip="清理缓存"/>
+                        <Button x:Name="ToolbarOpenLocalSwfButton" Style="{StaticResource IconButton}" Content="&#xE768;"
+                                Click="OpenLocalSwfButton_Click" ToolTip="打开本地 swf"/>
+                        <Grid VerticalAlignment="Center">
+                            <Button x:Name="SettingsButton" Style="{StaticResource IconButton}" Content="&#xE713;"
+                                    Click="NavSettings_Click" ToolTip="设置"/>
+                            <Ellipse x:Name="UpdateBadge" Width="7" Height="7"
+                                     Fill="{DynamicResource Theme.Danger}"
+                                     Stroke="{DynamicResource Theme.CardBg}" StrokeThickness="1"
+                                     HorizontalAlignment="Right" VerticalAlignment="Top"
+                                     Margin="0,4,5,0" Visibility="Collapsed"
+                                     ToolTip="发现新的稳定版本"/>
+                        </Grid>
+                    </StackPanel>
 
-                            <UniformGrid x:Name="QuickLinkPanel" Columns="5" Width="620"
-                                         Margin="0,28,0,0" HorizontalAlignment="Center"/>
+                    <!-- 缩放滑块浮层 -->
+                    <Popup x:Name="ZoomPopup"
+                           PlacementTarget="{Binding ElementName=ZoomButton}"
+                           Placement="Bottom" StaysOpen="False" AllowsTransparency="True">
+                        <Border Background="{DynamicResource Theme.CardBg}"
+                                BorderBrush="{DynamicResource Theme.Border}" BorderThickness="1"
+                                CornerRadius="10" Padding="14,12" Margin="0,4,0,0" Width="260">
+                            <StackPanel>
+                                <Grid>
+                                    <TextBlock Text="页面缩放" FontSize="12"
+                                               Foreground="{DynamicResource Theme.TextSecondary}"/>
+                                    <TextBlock x:Name="ZoomValueText" Text="100%" FontSize="12" FontWeight="SemiBold"
+                                               HorizontalAlignment="Right"
+                                               Foreground="{DynamicResource Theme.Accent}"/>
+                                </Grid>
+                                <Slider x:Name="ZoomSlider" Minimum="50" Maximum="200"
+                                        IsSnapToTickEnabled="False"
+                                        ValueChanged="ZoomSlider_ValueChanged" Margin="0,10,0,0"/>
+                                <Grid Margin="0,6,0,0">
+                                    <TextBlock Text="50%" FontSize="11"
+                                               Foreground="{DynamicResource Theme.TextSecondary}"/>
+                                    <Button x:Name="ZoomResetButton" Content="重置 100%" FontSize="11" Height="22"
+                                            Padding="8,0" HorizontalAlignment="Center"
+                                            Click="ZoomResetButton_Click"/>
+                                    <TextBlock Text="200%" FontSize="11" HorizontalAlignment="Right"
+                                               Foreground="{DynamicResource Theme.TextSecondary}"/>
+                                </Grid>
+                                <TextBlock Text="缩放会按网站自动记住" FontSize="11" Margin="0,8,0,0"
+                                           Foreground="{DynamicResource Theme.TextSecondary}"/>
+                            </StackPanel>
+                        </Border>
+                    </Popup>
+                </Grid>
+            </Border>
+
+            <!-- 3. 书签栏（主页/浏览器视图顶部通栏，设置/联机视图隐藏） -->
+            <local:BookmarkBar x:Name="BookmarkBar" Grid.Row="2" Visibility="Collapsed"/>
+
+            <!-- 4. 内容区：主页 / 浏览器 / 设置 / 联机 -->
+            <!-- 主页壁纸：跨内容区与底部状态条两行（仅主页视图且非视频主题时显示，铺到窗口最底部） -->
+            <Image x:Name="HomeWallpaper" Grid.Row="3" Grid.RowSpan="2" Stretch="UniformToFill"
+                   Source="pack://siteoforigin:,,,/Assets/wallpaper/home-bg.jpg"/>
+            <Grid Grid.Row="3">
+                <!-- 『主页』：搜索 + 提示 + 快捷方式（壁纸在外层网格，主页面板保持透明以透出视频背景） -->
+                <Grid x:Name="HomePanel" ClipToBounds="True">
+                    <!-- 旧版主页缩放容器：命名保留，不再使用 -->
+                    <Viewbox x:Name="HomeViewbox" Visibility="Collapsed"/>
+
+                    <!-- 顶部：左九宫格（收藏夹），右天气 + 主题/声音按钮 -->
+                    <Grid Margin="18,16">
+                        <Button x:Name="HomeGridButton" Style="{StaticResource IconButton}"
+                                Width="34" Height="34" Foreground="White" Effect="{StaticResource HomeTextShadow}"
+                                HorizontalAlignment="Left" VerticalAlignment="Top"
+                                Click="FavoritesButton_Click" ToolTip="收藏夹">
+                            <UniformGrid Rows="3" Columns="3" Width="16" Height="16">
+                                <Border Width="4" Height="4" CornerRadius="1" Background="White" Margin="1"/>
+                                <Border Width="4" Height="4" CornerRadius="1" Background="White" Margin="1"/>
+                                <Border Width="4" Height="4" CornerRadius="1" Background="White" Margin="1"/>
+                                <Border Width="4" Height="4" CornerRadius="1" Background="White" Margin="1"/>
+                                <Border Width="4" Height="4" CornerRadius="1" Background="White" Margin="1"/>
+                                <Border Width="4" Height="4" CornerRadius="1" Background="White" Margin="1"/>
+                                <Border Width="4" Height="4" CornerRadius="1" Background="White" Margin="1"/>
+                                <Border Width="4" Height="4" CornerRadius="1" Background="White" Margin="1"/>
+                                <Border Width="4" Height="4" CornerRadius="1" Background="White" Margin="1"/>
+                            </UniformGrid>
+                        </Button>
+
+                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Top">
+                            <!-- 天气：城市 天气图标 温度（白色文字 + 柔和阴影，无底色） -->
+                            <Border x:Name="HomeWeatherPanel" Background="Transparent" Padding="0"
+                                    Margin="0,0,14,0" VerticalAlignment="Center"
+                                    Visibility="Collapsed" ToolTip="实时天气">
+                                <StackPanel Orientation="Horizontal" Effect="{StaticResource HomeTextShadow}">
+                                    <TextBlock x:Name="WeatherCityText" FontSize="14" FontWeight="SemiBold"
+                                               Foreground="White" VerticalAlignment="Center"/>
+                                    <!-- 晴：IconFont 太阳字形；其余：XAML 绘制的云 / 雨 / 雪 / 雷电 -->
+                                    <TextBlock x:Name="WeatherIconText" FontFamily="{StaticResource IconFont}"
+                                               FontSize="16" Foreground="White" VerticalAlignment="Center"
+                                               Margin="10,0,0,0"/>
+                                    <Viewbox x:Name="WeatherIconDrawing" Width="18" Height="18"
+                                             Visibility="Collapsed" Margin="10,0,0,0">
+                                        <Canvas Width="24" Height="24">
+                                            <Ellipse x:Name="WeatherSunDot" Width="7" Height="7" Canvas.Left="4" Canvas.Top="4"
+                                                     Fill="#FFD866" Visibility="Collapsed"/>
+                                            <Path x:Name="WeatherIconFill" Fill="White"/>
+                                            <Path x:Name="WeatherIconStroke" Stroke="White" StrokeThickness="1.8"
+                                                  StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+                                        </Canvas>
+                                    </Viewbox>
+                                    <TextBlock x:Name="WeatherTempText" FontSize="14" Foreground="White"
+                                               VerticalAlignment="Center" Margin="8,0,0,0"/>
+                                </StackPanel>
+                            </Border>
+                            <!-- 主题切换 + 背景视频声音开关（显示条件不变；白色图标 + 柔和阴影） -->
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <Button x:Name="ThemeSwitchButton" Style="{StaticResource IconButton}"
+                                        Content="&#xE7F4;" Visibility="Collapsed" Foreground="White"
+                                        Effect="{StaticResource HomeTextShadow}"
+                                        Click="ThemeSwitchButton_Click" ToolTip="切换到经典主题"/>
+                                <Button x:Name="VideoSoundButton" Style="{StaticResource IconButton}"
+                                        Content="&#xE74F;" Visibility="Collapsed" Foreground="White"
+                                        Effect="{StaticResource HomeTextShadow}"
+                                        Click="VideoSoundButton_Click" ToolTip="背景视频声音开关"/>
+                            </StackPanel>
                         </StackPanel>
-                    </Viewbox>
+                    </Grid>
 
-                    <!-- 主题切换 + 背景视频声音开关（主题切换解锁后常驻；声音开关仅隐藏主题激活时显示）。 -->
-                    <StackPanel Orientation="Horizontal"
-                                HorizontalAlignment="Right" VerticalAlignment="Top"
-                                Margin="0,12,16,0">
-                        <Button x:Name="ThemeSwitchButton" Style="{StaticResource IconButton}"
-                                Content="&#xE7F4;" Visibility="Collapsed"
-                                Click="ThemeSwitchButton_Click" ToolTip="切换到经典主题"/>
-                        <Button x:Name="VideoSoundButton" Style="{StaticResource IconButton}"
-                                Content="&#xE74F;" Visibility="Collapsed" Margin="4,0,0,0"
-                                Click="VideoSoundButton_Click" ToolTip="背景视频声音开关"/>
+                    <!-- 中上部：搜索框 → 提示胶囊 → 快捷方式 → 打开本地 swf（顶部位置由代码按 27% 高度定位） -->
+                    <StackPanel x:Name="HomeCenterPanel" VerticalAlignment="Top" HorizontalAlignment="Center">
+                        <Grid x:Name="HomeSearchPanel" Width="560" Height="46" HorizontalAlignment="Center">
+                            <Border Background="White" CornerRadius="23" Effect="{StaticResource HomeSearchShadow}"/>
+                            <Grid Margin="18,0,4,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <Grid>
+                                    <TextBox x:Name="HomeSearchBox" Style="{StaticResource PillTextBox}"
+                                             FontSize="15" KeyDown="HomeSearchBox_KeyDown"
+                                             TextChanged="HomeSearchBox_TextChanged"/>
+                                    <TextBlock x:Name="HomeSearchHint" Text="搜索网页" FontSize="15"
+                                               Foreground="#9AA0A8" VerticalAlignment="Center"
+                                               IsHitTestVisible="False"/>
+                                </Grid>
+                                <Button x:Name="HomeSearchButton" Grid.Column="1"
+                                        Style="{StaticResource SearchButton}" Content="&#xE721;"
+                                        Width="56" Height="38" Margin="0,4,0,4"
+                                        Click="HomeSearchButton_Click" ToolTip="搜索"/>
+                            </Grid>
+                        </Grid>
+
+                        <!-- 提示胶囊：窄窗口时自动换行（宽度由代码按内容与可用宽度取小，保持居中） -->
+                        <WrapPanel x:Name="HomeTipPanel" Orientation="Horizontal"
+                                  HorizontalAlignment="Center" Margin="0,14,0,0"/>
+
+                        <StackPanel x:Name="QuickLinkPanel" Orientation="Horizontal"
+                                    HorizontalAlignment="Center" Margin="0,24,0,0"/>
+
+                        <Button x:Name="OpenLocalSwfButton" Style="{StaticResource GlassPillButton}"
+                                Margin="0,22,0,0" HorizontalAlignment="Center"
+                                Click="OpenLocalSwfButton_Click"
+                                ToolTip="打开一个本地 .swf Flash 文件游玩">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Text="&#xE768;" FontFamily="{StaticResource IconFont}" FontSize="12"
+                                           VerticalAlignment="Center"/>
+                                <TextBlock Text="打开本地 swf" Margin="6,0,0,0" FontSize="12"
+                                           VerticalAlignment="Center"/>
+                            </StackPanel>
+                        </Button>
                     </StackPanel>
                 </Grid>
 
-                <!-- 『浏览器视图』：工具栏 + 页面 -->
+                <!-- 『浏览器视图』：仅保留页面容器（工具栏已挪到各视图共用位置） -->
                 <Grid x:Name="BrowserView" Visibility="Collapsed">
-                    <Grid.RowDefinitions>
-                        <RowDefinition Height="Auto"/>
-                        <RowDefinition Height="*"/>
-                    </Grid.RowDefinitions>
-
-                    <!-- 工具栏 -->
-                    <DockPanel x:Name="BrowserToolbar" Grid.Row="0" Margin="8,6" LastChildFill="True">
-                        <StackPanel DockPanel.Dock="Left" Orientation="Horizontal">
-                            <Button x:Name="BackButton" Style="{StaticResource IconButton}" Content="&#xE72B;"
-                                    Margin="0,0,5,0" Click="BackButton_Click" ToolTip="后退"/>
-                            <Button x:Name="ForwardButton" Style="{StaticResource IconButton}" Content="&#xE72A;"
-                                    Margin="0,0,5,0" Click="ForwardButton_Click" ToolTip="前进"/>
-                            <Button x:Name="ReloadButton" Style="{StaticResource IconButton}" Content="&#xE72C;"
-                                    Margin="0,0,5,0" Click="ReloadButton_Click" ToolTip="刷新"/>
-                            <Button x:Name="HomeButton" Height="32" Padding="12,0" Margin="0,0,5,0"
-                                    Click="HomeButton_Click" ToolTip="返回主页">
-                                <StackPanel Orientation="Horizontal">
-                                    <TextBlock Text="&#xE80F;" FontFamily="{StaticResource IconFont}" FontSize="14"/>
-                                    <TextBlock Text="主页" Margin="7,0,0,0"/>
-                                </StackPanel>
-                            </Button>
-                            <Button x:Name="ToolbarOpenLocalSwfButton" Height="32" Padding="12,0" Margin="0,0,5,0"
-                                    Click="OpenLocalSwfButton_Click" ToolTip="打开本地 swf Flash 文件">
-                                <StackPanel Orientation="Horizontal">
-                                    <TextBlock Text="&#xE8E5;" FontFamily="{StaticResource IconFont}" FontSize="14"/>
-                                    <TextBlock Text="本地 swf" Margin="7,0,0,0"/>
-                                </StackPanel>
-                            </Button>
-                        </StackPanel>
-
-                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
-                            <Button x:Name="ZoomButton" Style="{StaticResource IconButton}" Content="&#xE8A3;"
-                                    Margin="0,0,5,0" Click="ZoomButton_Click" ToolTip="页面缩放"/>
-                            <ComboBox x:Name="SpeedCombo" Width="74" Height="32" Margin="0,0,5,0"
-                                      VerticalContentAlignment="Center"
-                                      SelectionChanged="SpeedCombo_SelectionChanged" ToolTip="游戏变速"/>
-                            <Button x:Name="FavoriteButton" Style="{StaticResource IconButton}" Content="&#xE734;"
-                                    Margin="0,0,5,0" Click="FavoriteButton_Click" ToolTip="收藏当前页"/>
-                            <Button x:Name="FavoritesButton" Style="{StaticResource IconButton}" Content="&#xE700;"
-                                    Margin="0,0,5,0" Click="FavoritesButton_Click" ToolTip="收藏夹"/>
-                            <Button x:Name="DownloadsButton" Style="{StaticResource IconButton}" Content="&#xE896;"
-                                    Margin="0,0,5,0" Click="DownloadsButton_Click" ToolTip="下载"/>
-                            <Button x:Name="ClearCacheButton" Style="{StaticResource IconButton}" Content="&#xE74D;"
-                                    Click="ClearCacheButton_Click" ToolTip="清理缓存"/>
-                        </StackPanel>
-
-                        <TextBox x:Name="AddressBox" Height="32" Margin="5,0"
-                                 KeyDown="AddressBox_KeyDown"
-                                 ToolTip="输入网址或搜索关键词"/>
-
-                        <!-- 缩放滑块浮层 -->
-                        <Popup x:Name="ZoomPopup"
-                               PlacementTarget="{Binding ElementName=ZoomButton}"
-                               Placement="Bottom" StaysOpen="False" AllowsTransparency="True">
-                            <Border Background="{DynamicResource Theme.CardBg}"
-                                    BorderBrush="{DynamicResource Theme.Border}" BorderThickness="1"
-                                    CornerRadius="10" Padding="14,12" Margin="0,4,0,0" Width="260">
-                                <StackPanel>
-                                    <Grid>
-                                        <TextBlock Text="页面缩放" FontSize="12"
-                                                   Foreground="{DynamicResource Theme.TextSecondary}"/>
-                                        <TextBlock x:Name="ZoomValueText" Text="100%" FontSize="12" FontWeight="SemiBold"
-                                                   HorizontalAlignment="Right"
-                                                   Foreground="{DynamicResource Theme.Accent}"/>
-                                    </Grid>
-                                    <Slider x:Name="ZoomSlider" Minimum="50" Maximum="200"
-                                            IsSnapToTickEnabled="False"
-                                            ValueChanged="ZoomSlider_ValueChanged" Margin="0,10,0,0"/>
-                                    <Grid Margin="0,6,0,0">
-                                        <TextBlock Text="50%" FontSize="11"
-                                                   Foreground="{DynamicResource Theme.TextSecondary}"/>
-                                        <Button x:Name="ZoomResetButton" Content="重置 100%" FontSize="11" Height="22"
-                                                Padding="8,0" HorizontalAlignment="Center"
-                                                Click="ZoomResetButton_Click"/>
-                                        <TextBlock Text="200%" FontSize="11" HorizontalAlignment="Right"
-                                                   Foreground="{DynamicResource Theme.TextSecondary}"/>
-                                    </Grid>
-                                    <TextBlock Text="缩放会按网站自动记住" FontSize="11" Margin="0,8,0,0"
-                                               Foreground="{DynamicResource Theme.TextSecondary}"/>
-                                </StackPanel>
-                            </Border>
-                        </Popup>
-                    </DockPanel>
-
                     <!-- 页面容器（所有标签的浏览器都在这里，靠可见性切换） -->
-                    <Grid x:Name="BrowserContainer" Grid.Row="1"/>
+                    <Grid x:Name="BrowserContainer"/>
                 </Grid>
 
                 <!-- 『设置』 -->
@@ -373,6 +494,11 @@
                                                   FontSize="13" Foreground="{DynamicResource Theme.TextPrimary}"
                                                   Checked="ShowBookmarkBarCheckBox_Changed"
                                                   Unchecked="ShowBookmarkBarCheckBox_Changed"/>
+                                        <CheckBox x:Name="ShowWeatherCheckBox" Content="主页显示天气（联网获取）"
+                                                  FontSize="13" Margin="0,10,0,0"
+                                                  Foreground="{DynamicResource Theme.TextPrimary}"
+                                                  Checked="ShowWeatherCheckBox_Changed"
+                                                  Unchecked="ShowWeatherCheckBox_Changed"/>
                                     </StackPanel>
                                 </Border>
                             </StackPanel>
@@ -453,33 +579,45 @@
                     </StackPanel>
                 </ScrollViewer>
 
-                </Grid>
+                <!-- 下载面板定位锚点：贴内容区底部（高度 0），供 DownloadPopup 以 Placement=Top 贴底。 -->
+                <Border x:Name="DownloadAnchor" VerticalAlignment="Bottom"
+                        Height="0" IsHitTestVisible="False"/>
             </Grid>
 
-            <!-- 状态栏（底部：左侧音量条 + 中间状态文字 + 右侧提示条） -->
-            <Border x:Name="StatusBarBorder" Grid.Row="2"
+            <!-- 5. 底部状态：浏览器视图为 28px 细条（左状态 / 中提示 / 右音量 + 帧率）；主页视图透明、文字居中成胶囊 -->
+            <Border x:Name="StatusBarBorder" Grid.Row="4" MinHeight="28"
                     Background="{DynamicResource Theme.CardBg}"
                     BorderBrush="{DynamicResource Theme.Border}" BorderThickness="0,1,0,0"
-                    Padding="10,2">
-                <DockPanel LastChildFill="True">
-                    <local:VolumeBar x:Name="VolumeBar" DockPanel.Dock="Left"
-                                     VerticalAlignment="Center"/>
-                    <TextBlock x:Name="TipsText" DockPanel.Dock="Right" FontSize="12"
-                               HorizontalAlignment="Right" VerticalAlignment="Center"
-                               Foreground="#2ECC71" IsHitTestVisible="False"
+                    Padding="10,0">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <Border x:Name="StatusCapsule" Grid.Column="0" CornerRadius="11"
+                            Background="Transparent" Padding="0"
+                            HorizontalAlignment="Left" VerticalAlignment="Center">
+                        <TextBlock x:Name="StatusText" Text="就绪" FontSize="12"
+                                   VerticalAlignment="Center"
+                                   Foreground="{DynamicResource Theme.TextSecondary}"/>
+                    </Border>
+                    <TextBlock x:Name="TipsText" Grid.Column="1" FontSize="12"
+                               HorizontalAlignment="Center" VerticalAlignment="Center" Margin="12,0"
+                               Foreground="{DynamicResource Theme.TextSecondary}" IsHitTestVisible="False"
                                TextTrimming="CharacterEllipsis"/>
-                    <TextBlock x:Name="StatusText" Text="就绪" FontSize="12"
-                               HorizontalAlignment="Left" VerticalAlignment="Center"
-                               Foreground="{DynamicResource Theme.TextSecondary}"/>
-                </DockPanel>
+                    <StackPanel x:Name="StatusRightPanel" Grid.Column="2" Orientation="Horizontal"
+                                VerticalAlignment="Center">
+                        <local:VolumeBar x:Name="VolumeBar"/>
+                        <TextBlock x:Name="FpsText" Text="0 FPS" FontSize="11" FontWeight="Bold"
+                                   VerticalAlignment="Center" Margin="10,0,4,0"
+                                   Foreground="{DynamicResource Theme.Danger}"/>
+                    </StackPanel>
+                </Grid>
             </Border>
 
             <!-- 『远程联机』 -->
-            <local:PhoneBoxPanel x:Name="PhoneBoxPanel" Visibility="Collapsed"/>
-
-            <!-- 下载面板定位锚点：贴内容区底部（高度 0），供 DownloadPopup 以 Placement=Top 贴底。 -->
-            <Border x:Name="DownloadAnchor" Grid.Row="1" VerticalAlignment="Bottom"
-                    Height="0" IsHitTestVisible="False"/>
+            <local:PhoneBoxPanel x:Name="PhoneBoxPanel" Grid.Row="3" Visibility="Collapsed"/>
         </Grid>
 
         <!-- ============ 下载反馈面板（Popup 独立顶层窗口，解决 HwndHost AirSpace 遮挡） ============ -->
@@ -508,9 +646,10 @@
                                    VerticalAlignment="Center"
                                    Foreground="{DynamicResource Theme.TextSecondary}"/>
                         <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
-                            <Button x:Name="ClearCompletedButton" Content="清空已完成" FontSize="11" Height="24"
-                                    Padding="8,0" Margin="0,0,4,0" Click="ClearCompletedButton_Click"/>
+                            <Button x:Name="ClearCompletedButton" Content="清空已完成" Style="{StaticResource SmallButton}"
+                                    Margin="0,0,4,0" Click="ClearCompletedButton_Click"/>
                             <Button x:Name="CloseDownloadPanelButton" Content="&#xE711;"
+                                    Style="{StaticResource IconButton}"
                                     FontFamily="{StaticResource IconFont}" FontSize="10"
                                     Width="24" Height="24" Padding="0"
                                     Click="CloseDownloadPanelButton_Click" ToolTip="关闭下载面板"/>
@@ -525,34 +664,37 @@
             </Border>
         </Popup>
 
-        <!-- ============ 右侧影子边栏（默认收拢） ============ -->
-        <Border x:Name="ShadowSidebar" Grid.Column="2"
-                Background="{DynamicResource Theme.SidebarBg}"
-                BorderBrush="{DynamicResource Theme.Border}" BorderThickness="1,0,0,0">
-            <DockPanel>
-                <Button x:Name="ShadowToggleButton" DockPanel.Dock="Top"
-                        Style="{StaticResource IconButton}" Click="ShadowToggleButton_Click"
-                        ToolTip="影子" Margin="0,6,0,4">
-                    <TextBlock x:Name="ShadowToggleIcon" Text="&#xE716;"
-                               FontFamily="{StaticResource IconFont}" FontSize="16"
-                               HorizontalAlignment="Center"/>
-                </Button>
-
-                <StackPanel x:Name="ShadowContent" Visibility="Collapsed" Margin="10,0,10,10">
-                    <TextBlock Text="影子" FontSize="13" FontWeight="SemiBold" Margin="0,8,0,6"
+        <!-- ============ 影子浮层：锚定工具栏影子按钮（Popup 可盖在网页之上） ============ -->
+        <Popup x:Name="ShadowPopup"
+               PlacementTarget="{Binding ElementName=ShadowToggleButton}"
+               Placement="Bottom" VerticalOffset="2"
+               StaysOpen="False" AllowsTransparency="True" PopupAnimation="Fade">
+            <Border x:Name="ShadowSidebar" Width="268"
+                    Background="{DynamicResource Theme.SidebarBg}"
+                    BorderBrush="{DynamicResource Theme.Border}" BorderThickness="1"
+                    CornerRadius="12" Padding="14,12" Margin="0,0,0,8">
+                <StackPanel x:Name="ShadowContent" Visibility="Collapsed">
+                    <TextBlock Text="影子" FontSize="13" FontWeight="SemiBold"
                                Foreground="{DynamicResource Theme.TextPrimary}"/>
                     <TextBlock Text="同一网站多套独立数据，互不影响、长期保存。" FontSize="11"
-                               TextWrapping="Wrap" Margin="0,0,0,10"
+                               TextWrapping="Wrap" Margin="0,4,0,10"
                                Foreground="{DynamicResource Theme.TextSecondary}"/>
-                    <Button x:Name="AddShadowButton" Content="&#xE710; 添加当前站影子" Height="32" FontSize="12"
-                            Click="AddShadowButton_Click"/>
-                    <TextBlock x:Name="ShadowListTitle" Text="已添加的影子" FontSize="12" Margin="0,14,0,6"
+                    <Button x:Name="AddShadowButton" Height="30" FontSize="12"
+                            Click="AddShadowButton_Click">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="&#xE710;" FontFamily="{StaticResource IconFont}" FontSize="12"
+                                       VerticalAlignment="Center"/>
+                            <TextBlock Text="添加当前站影子" Margin="6,0,0,0" FontSize="12"
+                                       VerticalAlignment="Center"/>
+                        </StackPanel>
+                    </Button>
+                    <TextBlock x:Name="ShadowListTitle" Text="已添加的影子" FontSize="12" Margin="0,12,0,6"
                                Foreground="{DynamicResource Theme.TextSecondary}"/>
-                    <ScrollViewer VerticalScrollBarVisibility="Auto">
+                    <ScrollViewer MaxHeight="300" VerticalScrollBarVisibility="Auto">
                         <StackPanel x:Name="ShadowList"/>
                     </ScrollViewer>
                 </StackPanel>
-            </DockPanel>
-        </Border>
+            </Border>
+        </Popup>
     </Grid>
 </Window>

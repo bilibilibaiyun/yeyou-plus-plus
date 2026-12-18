@@ -1,11 +1,13 @@
 <UserControl x:Class="YeyouPlusPlus.BookmarkBar"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
-    <Border BorderBrush="{DynamicResource Theme.Border}" BorderThickness="0,0,0,1">
+    <!-- 书签栏：高约 30，小图标 + 小字，悬停高亮 -->
+    <Border Height="30" Background="{DynamicResource Theme.TabBarBg}"
+            BorderBrush="{DynamicResource Theme.Border}" BorderThickness="0,0,0,1">
         <Grid Background="Transparent">
             <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled"
-                          Padding="8,4">
-                <StackPanel x:Name="ItemsPanel" Orientation="Horizontal"/>
+                          Padding="8,0">
+                <StackPanel x:Name="ItemsPanel" Orientation="Horizontal" VerticalAlignment="Center"/>
             </ScrollViewer>
             <TextBlock x:Name="EmptyText" Text="收藏的网页会显示在这里" FontSize="12"
                        Foreground="{DynamicResource Theme.TextSecondary}"

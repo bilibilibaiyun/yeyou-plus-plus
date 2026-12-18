@@ -5,6 +5,7 @@ using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Data;
 using System.Windows.Media;
+using System.Windows.Shapes;
 
 namespace YeyouPlusPlus
 {
@@ -49,18 +50,20 @@ namespace YeyouPlusPlus
         private Button CreateNodeButton(FavoriteNode node)
         {
             var isBookmark = node.Kind == FavoriteNodeKind.Bookmark;
+            var accentBrush = (Brush)FindResource("Theme.Accent");
+            var secondaryBrush = (Brush)FindResource("Theme.TextSecondary");
             var btn = new Button
             {
                 Style = (Style)FindResource("BookmarkButton"),
-                Height = 30,
-                Padding = new Thickness(10, 4, 10, 4),
-                Margin = new Thickness(0, 4, 8, 4),
+                Height = 24,
+                Padding = new Thickness(8, 2, 8, 2),
+                Margin = new Thickness(0, 0, 2, 0),
+                FontSize = 12,
                 Cursor = System.Windows.Input.Cursors.Hand,
                 Tag = node,
                 Content = BuildContent(
-                    isBookmark ? "\uE774" : "\uE8B7",
-                    node.Name,
-                    isBookmark ? (Brush)FindResource("Theme.Accent") : (Brush)FindResource("Theme.TextSecondary"))
+                    isBookmark ? CreateGlyphIcon("\uE774", accentBrush) : CreateFolderIcon(secondaryBrush),
+                    node.Name)
             };
 
             if (isBookmark)
@@ -77,40 +80,76 @@ namespace YeyouPlusPlus
             return btn;
         }
 
-        private StackPanel BuildContent(string glyph, string text, Brush iconBrush)
+        /// <summary>书签图标：地球字形（本机 Segoe MDL2 Assets 实测可显示）。</summary>
+        private UIElement CreateGlyphIcon(string glyph, Brush brush)
         {
-            var stack = new StackPanel { Orientation = Orientation.Horizontal };
-            stack.Children.Add(new TextBlock
+            return new TextBlock
             {
                 Text = glyph,
                 FontFamily = (FontFamily)FindResource("IconFont"),
-                FontSize = 14,
+                FontSize = 12,
                 VerticalAlignment = VerticalAlignment.Center,
-                Style = CreatePressedWhiteStyle(iconBrush)
-            });
+                Style = CreateBookmarkTextStyle(TextBlock.ForegroundProperty, brush)
+            };
+        }
+
+        /// <summary>
+        /// 文件夹图标：用 XAML 画一个实心文件夹。字体里的 E8B7 在 12px 下与空方框无法区分
+        /// （本机实测），实心轮廓在小尺寸下才清晰。
+        /// </summary>
+        private UIElement CreateFolderIcon(Brush brush)
+        {
+            var path = new Path
+            {
+                Data = Geometry.Parse("M1,2.5 L5.4,2.5 L6.8,4 L13,4 L13,11.5 L1,11.5 Z"),
+                Style = CreateBookmarkTextStyle(Path.FillProperty, brush)
+            };
+            return new Viewbox
+            {
+                Width = 12,
+                Height = 12,
+                VerticalAlignment = VerticalAlignment.Center,
+                Child = path
+            };
+        }
+
+        private StackPanel BuildContent(UIElement icon, string text)
+        {
+            var stack = new StackPanel { Orientation = Orientation.Horizontal };
+            icon.SetValue(VerticalAlignmentProperty, VerticalAlignment.Center);
+            stack.Children.Add(icon);
             stack.Children.Add(new TextBlock
             {
                 Text = text,
                 FontSize = 12,
-                Margin = new Thickness(6, 0, 0, 0),
+                Margin = new Thickness(5, 0, 0, 0),
                 VerticalAlignment = VerticalAlignment.Center,
                 MaxWidth = 140,
                 TextTrimming = TextTrimming.CharacterEllipsis,
-                Style = CreatePressedWhiteStyle((Brush)FindResource("Theme.TextPrimary"))
+                Style = CreateBookmarkTextStyle(TextBlock.ForegroundProperty, (Brush)FindResource("Theme.TextSecondary"))
             });
             return stack;
         }
 
         /// <summary>
-        /// 生成「常态使用指定前景色、父级按钮按下时变为白色」的文本样式。
-        /// 书签按钮模板里按下态只设置 ContentPresenter 的 TextElement.Foreground（继承值），
-        /// 会被子 TextBlock 的局部 Foreground 压过；改用 DataTrigger 在按下时显式置白，
-        /// 从而在蓝底按压态下让图标与文字都清晰可见。
+        /// 生成「常态使用指定前景色、父级按钮悬停时变为主文字色、按下时变为白色」的图标样式。
+        /// 属性可为 TextBlock.Foreground 或 Path.Fill，悬停 / 按下时通过 DataTrigger 显式改色。
         /// </summary>
-        private static Style CreatePressedWhiteStyle(Brush normalBrush)
+        private static Style CreateBookmarkTextStyle(DependencyProperty property, Brush normalBrush)
         {
-            var style = new Style(typeof(TextBlock));
-            style.Setters.Add(new Setter(TextBlock.ForegroundProperty, normalBrush));
+            var style = new Style(property == Path.FillProperty ? typeof(Path) : typeof(TextBlock));
+            style.Setters.Add(new Setter(property, normalBrush));
+
+            var hovered = new DataTrigger
+            {
+                Binding = new Binding("IsMouseOver")
+                {
+                    RelativeSource = new RelativeSource(RelativeSourceMode.FindAncestor, typeof(Button), 1)
+                },
+                Value = true
+            };
+            hovered.Setters.Add(new Setter(property, new DynamicResourceExtension("Theme.TextPrimary")));
+            style.Triggers.Add(hovered);
 
             var pressed = new DataTrigger
             {
@@ -120,7 +159,7 @@ namespace YeyouPlusPlus
                 },
                 Value = true
             };
-            pressed.Setters.Add(new Setter(TextBlock.ForegroundProperty, Brushes.White));
+            pressed.Setters.Add(new Setter(property, Brushes.White));
             style.Triggers.Add(pressed);
             return style;
         }

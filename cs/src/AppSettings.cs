@@ -34,6 +34,9 @@ namespace YeyouPlusPlus
         /// <summary>是否显示书签栏（默认显示）。</summary>
         public bool ShowBookmarkBar { get; set; } = true;
 
+        /// <summary>主页是否显示天气（联网获取，默认开启；旧配置文件缺少此项时按默认值处理）。</summary>
+        public bool ShowHomeWeather { get; set; } = true;
+
         /// <summary>搜索引擎 key（bing = 必应国内版 / baidu = 百度 / sogou = 搜狗）。</summary>
         public string SearchEngine { get; set; } = "bing";
     }

@@ -19,6 +19,9 @@ engine/
 .cargo/
 .rustup/
 
+# 离屏 UI 预览工具的渲染产物（不入仓库）
+tools/ui-preview/out/
+
 # ============ 运行时生成 ============
 data/
 cache/
