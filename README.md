@@ -6,7 +6,7 @@
 
 **Windows Flash 页游浏览器 —— 真·Flash 内核 + 游戏变速齿轮，开箱即用**
 
-![Version](https://img.shields.io/badge/version-2.6.9-blue) ![Platform](https://img.shields.io/badge/platform-Windows%2010%2F11%20x64-lightgrey) ![Flash](https://img.shields.io/badge/Flash-34.0.0.330%20PPAPI-red) ![License](https://img.shields.io/badge/license-MIT-green)
+![Version](https://img.shields.io/badge/version-2.7.0-blue) ![Platform](https://img.shields.io/badge/platform-Windows%2010%2F11%20x64-lightgrey) ![Flash](https://img.shields.io/badge/Flash-34.0.0.330%20PPAPI-red) ![License](https://img.shields.io/badge/license-MIT-green)
 
 主页：快捷入口 + 必应搜索，一目了然
 
@@ -51,13 +51,13 @@
 
 ### 作为主机（分享画面）
 
-1. 打开页游++，在左侧边栏点「**联机**」进入联机界面；
+1. 打开页游++，在工具栏点「**联机**」进入联机界面；
 2. 点「**请求联机码**」，得到 8 位数字验证码，把它告诉副设备；
 3. 副设备接入后，主设备游戏画面会自动开始分享（仅分享页游++的游戏窗口，不包含其它软件画面）。
 
 ### 作为副设备（电脑连电脑）
 
-1. 在另一台电脑打开页游++，左侧边栏点「**联机**」；
+1. 在另一台电脑打开页游++，工具栏点「**联机**」；
 2. 在「**从机**」区输入 8 位联机码，点「连接」；
 3. 配对成功后自动新开一个标签页显示主机画面，键盘 / 鼠标操作实时透传回主机。
 
