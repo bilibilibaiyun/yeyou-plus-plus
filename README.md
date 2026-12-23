@@ -6,15 +6,15 @@
 
 **Windows Flash 页游浏览器 —— 真·Flash 内核 + 游戏变速齿轮，开箱即用**
 
-![Version](https://img.shields.io/badge/version-2.7.0-blue) ![Platform](https://img.shields.io/badge/platform-Windows%2010%2F11%20x64-lightgrey) ![Flash](https://img.shields.io/badge/Flash-34.0.0.330%20PPAPI-red) ![License](https://img.shields.io/badge/license-MIT-green)
+![Version](https://img.shields.io/badge/version-2.7.1-blue) ![Platform](https://img.shields.io/badge/platform-Windows%2010%2F11%20x64-lightgrey) ![Flash](https://img.shields.io/badge/Flash-34.0.0.330%20PPAPI-red) ![License](https://img.shields.io/badge/license-MIT-green)
 
 主页：快捷入口 + 必应搜索，一目了然
 
 <img src="docs/images/screenshot-home.png" width="860" alt="页游++ 主页"/>
 
-游戏内变速（5x）与「影子」小号多开面板
+游戏内变速（0.5x ~ 5x）：造梦西游 Online 实况运行
 
-<img src="docs/images/screenshot-gameplay.jpg" width="860" alt="页游++ 游戏变速与影子多开"/>
+<img src="docs/images/screenshot-gameplay.jpg" width="860" alt="页游++ Flash 游戏运行与变速齿轮"/>
 
 </div>
 

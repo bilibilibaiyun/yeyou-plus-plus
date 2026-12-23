@@ -35,8 +35,8 @@ namespace YeyouPlusPlus
         public bool IsLoading => browser.IsLoading;
         public bool CanGoBack => browser.CanGoBack;
         public bool CanGoForward => browser.CanGoForward;
-        /// <summary>[诊断] 浏览器是否已完成初始化。</summary>
-        public bool IsBrowserInitializedForDiag => browser.IsBrowserInitialized;
+        /// <summary>底层 CEF 浏览器是否已完成初始化（决定能否安全直接 Load）。</summary>
+        public bool IsBrowserInitialized => browser.IsBrowserInitialized;
 
         public BrowserHost(string initialUrl = "about:blank", IRequestContext requestContext = null)
         {
@@ -56,14 +56,9 @@ namespace YeyouPlusPlus
             browser.LoadingStateChanged += OnBrowserLoadingStateChanged;
             browser.IsBrowserInitializedChanged += OnBrowserInitializedChanged;
 
-            // 风险接口响应记录器：对 4399.cn 相关请求记录状态码 + 请求体 + 响应体
-            // 到 %TEMP%\risk-debug.log，其它请求返回 null 不干扰。
-            // 注意：CefSharp 优先走 RequestHandler；其 GetResourceRequestHandler 返回 null 时
-            // 才会回退到 ResourceRequestHandlerFactory，因此 flash.cn 请求直接交给
-            // FlashVerifyBlocker 取消，行为不变。
-            browser.RequestHandler = new RiskLogRequestHandler();
-
             // 拦截重橙 Flash 的联网验证请求（api.flash.cn），避免 ppapi 进程崩溃。
+            // 不设置 RequestHandler：请求处理统一走 ResourceRequestHandlerFactory
+            //（flash.cn 取消 + 主文档 Flash 兼容注入），保持链路单一。
             browser.ResourceRequestHandlerFactory = new FlashVerifyBlocker();
 
             // 下载文件保存到设置的下载目录。
@@ -76,7 +71,7 @@ namespace YeyouPlusPlus
                 new BindingOptions { CamelCaseJavascriptNames = false });
 
             // 关键：CreateControl() 会触发底层浏览器创建，必须在所有 handler 都挂载完成后再调用，
-            // 否则此时 handler 仍是默认值，之后再赋值不会生效（会导致诊断日志/请求拦截失效）。
+            // 否则此时 handler 仍是默认值，之后再赋值不会生效（会导致请求拦截失效）。
             browser.CreateControl();
         }
 
@@ -324,10 +319,10 @@ namespace YeyouPlusPlus
             // 交给 CEF 创建真正的原生弹窗窗口，否则会因 window.opener 引用断裂导致闪退。
             //
             // 修复：此前直接 return false 走 CEF 默认 client。为保证弹窗内请求的处理与主浏览器
-            // 一致，这里返回一个带 RiskLogRequestHandler 的宿主 ChromiumWebBrowser 作为 newBrowser
+            // 一致，这里返回一个挂载统一资源处理链的宿主 ChromiumWebBrowser 作为 newBrowser
             // —— CefSharp 会用该控件的 ClientAdapter 作为弹窗的 CefClient，从而让弹窗内请求
-            // 复用 RiskLogRequestHandler 记录风险接口响应；窗口本身仍是 CEF 原生弹窗
-            // （window.opener 关系保持不变）。创建失败时回退 null + 默认行为。
+            // 复用 flash.cn 拦截与 Flash 兼容注入；窗口本身仍是 CEF 原生弹窗
+            //（window.opener 关系保持不变）。创建失败时回退 null + 默认行为。
             newBrowser = CreatePopupBrowser(targetUrl);
 
             return false;
@@ -338,7 +333,7 @@ namespace YeyouPlusPlus
         ///
         /// 说明：这个控件并不创建自己的浏览器窗口，它只是作为「CefClient / 处理器载体」——
         /// 通过 OnBeforePopup 的 newBrowser 参数交给 CEF 后，CEF 会用它的 ClientAdapter
-        /// （即挂在它上面的 RiskLogRequestHandler 等处理器）作为弹窗的 client，而弹窗窗口
+        ///（即挂在它上面的 FlashVerifyBlocker 等处理器）作为弹窗的 client，而弹窗窗口
         /// 本身仍由 CEF 原生创建，保持 window.opener 关系。
         /// </summary>
         private ChromiumWebBrowser CreatePopupBrowser(string targetUrl)
@@ -361,10 +356,9 @@ namespace YeyouPlusPlus
                         popup.SetAsPopup();
 
                         // 与主浏览器保持一致的处理器：
-                        // 1) 请求处理器：让弹窗内请求也记录 risk 接口响应；
-                        // 2) 资源请求工厂：flash.cn 验证请求同样交给 FlashVerifyBlocker 取消；
-                        // 3) 下载处理器：弹窗内触发下载时仍静默保存到下载目录。
-                        popup.RequestHandler = new RiskLogRequestHandler();
+                        // 1) 资源请求工厂：flash.cn 验证请求交给 FlashVerifyBlocker 取消，
+                        //    主文档 HTML 走 Flash 兼容注入；
+                        // 2) 下载处理器：弹窗内触发下载时仍静默保存到下载目录。
                         popup.ResourceRequestHandlerFactory = new FlashVerifyBlocker();
                         popup.DownloadHandler = new BrowserDownloadHandler();
 

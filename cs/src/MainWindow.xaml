@@ -65,7 +65,7 @@
                     <Button x:Name="NavPhoneBoxButton" Style="{StaticResource SidebarButton}"
                             Click="NavPhoneBox_Click" ToolTip="远程联机" Margin="0,2,0,0">
                         <StackPanel Orientation="Horizontal">
-                            <TextBlock Text="&#xE716;" FontFamily="{StaticResource IconFont}"
+                            <TextBlock Text="&#xE71E;" FontFamily="{StaticResource IconFont}"
                                        FontSize="15" Width="22" TextAlignment="Center"/>
                             <TextBlock x:Name="NavPhoneBoxText" Text="联机" Margin="9,0,0,0"/>
                         </StackPanel>
@@ -222,7 +222,7 @@
                                          Margin="0,3,3,0" Visibility="Collapsed"/>
                             </Grid>
                         </Button>
-                        <Button x:Name="PhoneBoxButton" Style="{StaticResource IconButton}" Content="&#xE717;"
+                        <Button x:Name="PhoneBoxButton" Style="{StaticResource IconButton}" Content="&#xE71E;"
                                 Click="NavPhoneBox_Click" ToolTip="远程联机"/>
                         <Button x:Name="HistoryButton" Style="{StaticResource IconButton}" Content="&#xE81C;"
                                 Click="NavHistory_Click" ToolTip="历史记录"/>

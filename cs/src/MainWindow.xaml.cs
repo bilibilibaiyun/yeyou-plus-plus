@@ -33,6 +33,18 @@ namespace YeyouPlusPlus
             public string DisplayAddress;
             /// <summary>是否跳过历史记录（本地 swf 包装页是临时文件，不应入历史）。</summary>
             public bool SkipHistory;
+
+            // ===== 新标签加载看门狗（修复新标签偶发永久白屏） =====
+            /// <summary>标签的初始 URL（构造函数传给 CefSharp 的那个，看门狗重试用）。</summary>
+            public string InitialUrl;
+            /// <summary>影子标签的独立 RequestContext（看门狗重建宿主时需要复用）。</summary>
+            public IRequestContext RequestContext;
+            /// <summary>首次导航是否已启动（出现过加载或地址事件）。看门狗据此解除。</summary>
+            public bool NavigationStarted;
+            /// <summary>看门狗代数：宿主被重建后 +1，旧代看门狗自动失效。</summary>
+            public int WatchdogGeneration;
+            /// <summary>看门狗已重建宿主的次数（上限 1 次，防止无限循环）。</summary>
+            public int RecreateCount;
         }
 
         private readonly List<BrowserTab> tabs = new List<BrowserTab>();
@@ -216,9 +228,10 @@ namespace YeyouPlusPlus
             // 书签栏点击 → 新标签打开。
             BookmarkBar.NavigateRequested += url => OpenInTab(url);
 
-            // 初始创建一个空标签（启动仍显示主页）。
-            CreateTab();
-            activeTabIndex = 0;
+            // 初始不创建空标签：启动直接显示主页。about:blank 空标签是「永久白屏」的藏身处
+            // （CEF 偶发初始导航卡死，用户一切到它就是空白浏览器视图，点「+」也会复现）；
+            // 所有标签一律带真实目标 URL 创建（主页搜索 / 书签 / 快捷方式 / 弹窗均走 OpenInTab）。
+            activeTabIndex = -1;
             // [修复] RenderTabs 延迟到窗口 Loaded 后执行：构造期向常驻 TabStrip
             // 填充内容会干扰后续 CEF HwndHost 的 SetParent 呈现（浏览器空白）。
             Loaded += (s, e) =>
@@ -560,14 +573,31 @@ namespace YeyouPlusPlus
         private int CreateTab(string initialUrl = "about:blank", IRequestContext requestContext = null,
             bool skipHistory = false)
         {
-            // 初始 URL 直接传给 ChromiumWebBrowser 构造函数（CEF 原生机制，时序安全）；
-            // 若在 OnAfterCreated 时机手动 Load 会被主 frame 未就绪吞掉（影子标签空白根因）。
-            var host = new BrowserHost(initialUrl, requestContext);
-            var tab = new BrowserTab { Host = host };
+            var tab = new BrowserTab();
             tab.HasNavigated = initialUrl != "about:blank";
             tab.IsShadow = requestContext != null;
             // 在事件处理器挂载前同步设置，避免依赖 Dispatcher.InvokeAsync 的隐式派发时序。
             tab.SkipHistory = skipHistory;
+            // 看门狗重建宿主时需要的元数据（初始 URL 与影子隔离 context）。
+            tab.InitialUrl = initialUrl;
+            tab.RequestContext = requestContext;
+
+            var host = CreateHostForTab(tab, initialUrl, requestContext);
+            tabs.Add(tab);
+            BrowserContainer.Children.Add(host);
+            ArmNewTabLoadWatchdog(tab);
+            return tabs.Count - 1;
+        }
+
+        /// <summary>
+        /// 为标签创建 CEF 宿主并挂载全部事件（CreateTab 与看门狗重建共用，保证两条路径行为一致）。
+        /// 初始 URL 直接传给 ChromiumWebBrowser 构造函数（CEF 原生机制，时序安全）；
+        /// 若在 OnAfterCreated 时机手动 Load 会被主 frame 未就绪吞掉（影子标签空白根因）。
+        /// </summary>
+        private BrowserHost CreateHostForTab(BrowserTab tab, string initialUrl, IRequestContext requestContext)
+        {
+            var host = new BrowserHost(initialUrl, requestContext);
+            tab.Host = host;
 
             host.AddressChanged += (s, e) => Dispatcher.InvokeAsync(() => OnTabAddressChanged(tab));
             host.TitleChanged += (s, e) => Dispatcher.InvokeAsync(() => OnTabTitleChanged(tab));
@@ -577,10 +607,93 @@ namespace YeyouPlusPlus
                 Dispatcher.InvokeAsync(() => OnLoginCaptured(tab, u, p, origin, action));
             host.LoginFieldFocused += (origin, rect) =>
                 Dispatcher.InvokeAsync(() => OnLoginFieldFocused(tab, origin, rect));
+            return host;
+        }
 
-            tabs.Add(tab);
+        // ================= 新标签加载看门狗 =================
+
+        /// <summary>
+        /// 新标签加载看门狗：修复「新建标签偶发永久白屏」。
+        /// 实测该故障表现为：CEF 浏览器与其窗口已创建（BuildWindowCore / 尺寸 / 可见性均正常），
+        /// 但初始导航卡死在提交之前——渲染进程永不启动、Chrome_RenderWidgetHostHWND 不出现、
+        /// 页面永久白屏（v2.6.9 与 v2.7.0 均可复现，非界面重构引入，触发与机器状态相关）。
+        /// 看门狗兜底：初始 URL 非空的标签若 5 秒内地址未离开 about:blank，则重试 Load
+        /// （两轮，间隔 10 秒）；仍无进展则整体重建宿主（最多 1 次）。地址事件出现即解除，
+        /// 不影响正常路径（慢页面最多被重新导航一次，无副作用）。
+        /// </summary>
+        private void ArmNewTabLoadWatchdog(BrowserTab tab)
+        {
+            if (string.IsNullOrEmpty(tab.InitialUrl) || tab.InitialUrl == "about:blank")
+            {
+                // about:blank 新标签没有预期导航，不挂看门狗。
+                return;
+            }
+            int generation = ++tab.WatchdogGeneration;
+            var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(5) };
+            int step = 0;
+            timer.Tick += (s, e) =>
+            {
+                timer.Stop();
+                // 标签已关闭 / 导航已启动 / 宿主已被重建（换代）：看门狗解除。
+                if (!tabs.Contains(tab) || tab.NavigationStarted ||
+                    tab.WatchdogGeneration != generation || tab.IsClient || tab.Host == null)
+                {
+                    return;
+                }
+                step++;
+                if (step <= 2)
+                {
+                    SetStatus("检测到新标签加载无响应，正在重试…");
+                    // Load 对已初始化浏览器直接导航；未初始化则走 pendingUrl 延迟加载。
+                    tab.Host.Load(tab.InitialUrl);
+                    timer.Interval = TimeSpan.FromSeconds(10);
+                    timer.Start();
+                }
+                else
+                {
+                    RecreateTabHost(tab);
+                }
+            };
+            timer.Start();
+        }
+
+        /// <summary>
+        /// 重建标签宿主（看门狗第三级兜底）：沿用初始 URL 与原 RequestContext（影子隔离保持），
+        /// 走与 CreateTab 完全相同的「URL 传构造函数」时序设计，并重新挂看门狗。
+        /// </summary>
+        private void RecreateTabHost(BrowserTab tab)
+        {
+            if (tab.RecreateCount >= 1)
+            {
+                SetStatus("新标签加载失败，请手动刷新重试");
+                return;
+            }
+            tab.RecreateCount++;
+            int index = tabs.IndexOf(tab);
+            if (index < 0 || tab.IsClient || tab.Host == null)
+            {
+                return;
+            }
+            bool wasActive = index == activeTabIndex;
+
+            // 摘除并释放旧宿主（与 CloseTab 相同的清理路径）。
+            var oldHost = tab.Host;
+            BrowserContainer.Children.Remove(oldHost);
+            tab.Host = null;
+            oldHost.Dispose();
+
+            SetStatus("新标签持续无响应，正在重建标签…");
+            var host = CreateHostForTab(tab, tab.InitialUrl, tab.RequestContext);
             BrowserContainer.Children.Add(host);
-            return tabs.Count - 1;
+            if (wasActive)
+            {
+                ApplyActiveTab();
+            }
+            else
+            {
+                host.Visibility = Visibility.Collapsed;
+            }
+            ArmNewTabLoadWatchdog(tab);
         }
 
         private void OnTabAddressChanged(BrowserTab tab)
@@ -589,6 +702,8 @@ namespace YeyouPlusPlus
             if (!string.IsNullOrEmpty(addr) && addr != "about:blank")
             {
                 tab.HasNavigated = true;
+                // 看门狗：地址事件出现即视为导航已启动。
+                tab.NavigationStarted = true;
             }
 
             // 导航即隐藏填充浮层；影子标签（隔离浏览）与本地 swf 临时页不记入主历史。
@@ -619,6 +734,10 @@ namespace YeyouPlusPlus
 
         private void OnTabLoadingStateChanged(BrowserTab tab)
         {
+            // 看门狗解除判定只在 OnTabAddressChanged（地址变为非 about:blank）处置位。
+            // 此处刻意不置位：导航卡死的标签恰恰会收到一次瞬时的 True→False 假加载事件
+            //（初始导航在提交前被吞），若以加载事件为信号，看门狗会被假事件提前解除而失效。
+
             // 页面加载事件对所有标签生效（缩放/注入不受「当前激活标签」限制）——
             // 否则「原页面尚未加载完就打开影子」时，原页面因不再是激活标签，
             // 加载完成事件在此处被提前 return 跳过，导致缩放应用丢失（缩放失效）。
@@ -797,9 +916,11 @@ namespace YeyouPlusPlus
 
         private void NewTabButton_Click(object sender, RoutedEventArgs e)
         {
-            activeTabIndex = CreateTab();
-            ApplyActiveTab();
-            ShowView("browser");
+            // 新建标签直接路由到主页：主页本身就是「美观的新标签起始页」
+            // （壁纸 + 搜索框 + 提示胶囊 + 快捷方式），从源头消灭 about:blank 空白标签——
+            // CEF 偶发初始导航卡死会让空白标签永久白屏（Chrome_RenderWidgetHostHWND 不出现）。
+            // 用户在主页输入搜索词 / 网址，或点书签 / 快捷方式时，再以真实 URL 创建新标签。
+            ShowView("home");
         }
 
         /// <summary>在标签中打开用户输入：先归一化（网址 or 关键词→按当前搜索引擎搜索），复用已初始化的空白标签，否则新建标签。</summary>
@@ -813,9 +934,16 @@ namespace YeyouPlusPlus
             int idx = -1;
             for (int i = 0; i < tabs.Count; i++)
             {
+                // 只复用「已完成初始化的空白浏览器标签」：从机画面标签（IsClient，Host 为 null）
+                // 与宿主尚不存在的标签一律跳过——否则对 Host 为 null 的标签取 Address 会直接
+                // NullReferenceException（联机从机连接后回主页搜索即可触发）。
+                if (tabs[i].IsClient || tabs[i].Host == null)
+                {
+                    continue;
+                }
                 // 只复用已完成初始化的空白标签；未初始化的复用同样会踩「过早 Load」坑。
                 if (!tabs[i].HasNavigated && tabs[i].Host.Address == "about:blank"
-                    && tabs[i].Host.IsBrowserInitializedForDiag)
+                    && tabs[i].Host.IsBrowserInitialized)
                 {
                     idx = i;
                     break;
@@ -1250,6 +1378,17 @@ namespace YeyouPlusPlus
 
         private void Navigate(string input)
         {
+            if (string.IsNullOrWhiteSpace(input))
+            {
+                return;
+            }
+            if (activeTabIndex < 0 || activeTabIndex >= tabs.Count)
+            {
+                // 无标签时（如启动即停在主页）在地址栏输入回车：直接新建标签打开，
+                // 而不是被 NavigateOnTab 的 index 校验静默丢弃（用户输入毫无反应）。
+                OpenInTab(input);
+                return;
+            }
             NavigateOnTab(activeTabIndex, input);
         }
 

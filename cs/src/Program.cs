@@ -127,6 +127,23 @@ namespace YeyouPlusPlus
             // 允许 file:// 页面访问其它 file:// 资源：本地 swf 包装页需要 embed 加载本地 swf。
             settings.CefCommandLineArgs["allow-file-access-from-files"] = "1";
 
+            // TLS 上限锁定 1.2：部分 CDN 节点（17roco.qq.com 移动线路实测）仅支持 TLS ≤ 1.2，
+            // 对 TLS 1.3 ClientHello 直接回 protocol_version 告警；Chromium 84 遇此只报
+            // ERR_SSL_VERSION_OR_CIPHER_MISMATCH 且不会自动降级重试，页面表现为
+            // 「网络异常」白板反复重试。页游浏览器以站点兼容性优先，统一退回 TLS 1.2
+            //（现代站点全部兼容 TLS 1.2，性能差异对本场景无感）。
+            settings.CefCommandLineArgs["ssl-version-max"] = "tls1.2";
+            // 禁用 HTTP/2 强制 HTTP/1.1：同批节点对 Chromium 84 的 h2 会话返回
+            // 「Received HEADERS for invalid stream」（实测 17roco.qq.com 主文档反复失败、
+            // 零子资源加载）；HTTP/1.1 通路实测健康。页游站点普遍老旧，兼容优先。
+            settings.CefCommandLineArgs["disable-http2"] = "1";
+            // 禁用 WPAD/PAC 自动检测：Chromium 在系统无代理设置时会发起 WPAD 探测，
+            // 部分家用路由 / 运营商网络对 wpad 域名响应慢或不响应，导致代理解析
+            // 反复超时失败——实测表现为请求「黑洞」（主文档反复重试、进程零 TCP 连接、
+            // 连百度都无法加载）。页游场景不需要 WPAD，显式关闭；系统手动代理
+            //（ProxyEnable=1）不受影响仍然生效。
+            settings.CefCommandLineArgs["proxy-auto-detect"] = "false";
+
             // 注意：no-sandbox 参数实测会让 ppapi（Flash）子进程启动即崩溃，
             // CefSharp 本身编译时未启用沙盒（CEF sandbox 未链接），无需此参数。
 
